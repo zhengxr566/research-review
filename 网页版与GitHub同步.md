@@ -39,9 +39,9 @@ git push -u origin main
 
    第一次 push 会弹出浏览器窗口让你登录 GitHub。
 
-3. 打开这个仓库的 **Settings → Pages**，**Source** 选 **GitHub Actions**。
-4. 打开 **Actions** 标签页，等「Deploy to GitHub Pages」跑完（约 2 分钟，变成绿色 ✓）。
-   之后网址就是 `https://你的用户名.github.io/research-review/`。
+3. 打开 **Actions** 标签页，等「Deploy to GitHub Pages」跑完（约 2 分钟，变成绿色 ✓）。它会把打包好的网页放到 `gh-pages` 分支。
+4. 打开这个仓库的 **Settings → Pages**，**Source** 选 **Deploy from a branch**，Branch 选 **gh-pages** 和 **/ (root)**，点 **Save**。
+   一两分钟后网址就是 `https://你的用户名.github.io/research-review/`（本项目：https://zhengxr566.github.io/research-review/ ）。
 
 以后改了代码，`git add .`、`git commit -m "…"`、`git push` 三步，网页会自动更新。
 
