@@ -1,0 +1,263 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useRef, useState } from 'react';
+import { db } from './db';
+import { downloadBlob, exportBackup, importBackup } from './lib/actions';
+import { isDesktop, isWeb, libraryFolder, onSaveError, syncNow, unsyncedCount } from './lib/storage';
+import { getGhConfig, useSync } from './lib/github';
+import SyncSettings from './components/SyncSettings';
+import { authorShort } from './lib/citation';
+import { useDialog, useMenu, useStore, type DialogReq, type MenuItem } from './store';
+import LibraryView from './components/LibraryView';
+import Reader from './components/Reader';
+import Sidebar from './components/Sidebar';
+import TopicView from './components/TopicView';
+import RecommendView from './components/RecommendView';
+import QuestionView from './components/QuestionView';
+import Icon from './components/Icon';
+import { t, useLang } from './i18n';
+
+const reqIds = new WeakMap<DialogReq, number>();
+let reqSeq = 0;
+function Dialog() {
+  const req = useDialog((s) => s.req);
+  const close = useDialog((s) => s.close);
+  if (!req) return null;
+  if (!reqIds.has(req)) reqIds.set(req, ++reqSeq);
+  return <DialogInner key={reqIds.get(req)} req={req} close={close} />;
+}
+
+function DialogInner({ req, close }: { req: DialogReq; close: () => void }) {
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries((req.fields ?? []).map((f) => [f.key, f.value ?? ''])));
+  const done = (ok: boolean) => {
+    close();
+    req.resolve(ok ? vals : null);
+  };
+  return (
+    <div className="modal-back" onMouseDown={() => done(false)}>
+      <form
+        className="modal"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => (e.preventDefault(), done(true))}
+        onKeyDown={(e) => e.key === 'Escape' && done(false)}
+      >
+        <h3>{req.title}</h3>
+        {req.message && <p>{req.message}</p>}
+        {req.fields?.map((f, i) => (
+          <label key={f.key} className="field">
+            {f.label && <span>{f.label}</span>}
+            {f.type === 'textarea' ? (
+              <textarea
+                autoFocus={i === 0}
+                rows={4}
+                value={vals[f.key] ?? ''}
+                onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), done(true))}
+              />
+            ) : f.type === 'select' ? (
+              <select value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}>
+                {f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            ) : (
+              <input autoFocus={i === 0} placeholder={f.placeholder} value={vals[f.key] ?? ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} />
+            )}
+          </label>
+        ))}
+        <div className="row gap end">
+          <button type="button" onClick={() => done(false)}>{t('取消')}</button>
+          <button type="submit" className={req.danger ? 'danger-solid' : 'primary'} autoFocus={!req.fields?.length}>{req.okText ?? t('确定')}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function MenuList({ items, x, y }: { items: MenuItem[]; x: number; y: number }) {
+  const hide = useMenu((s) => s.hide);
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+  const [sub, setSub] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setPos({ x: Math.min(x, window.innerWidth - r.width - 6), y: Math.min(y, window.innerHeight - r.height - 6) });
+  }, [x, y]);
+  return (
+    <div className="ctx-menu" ref={ref} style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => e.stopPropagation()}>
+      {items.map((it, i) =>
+        it.divider ? (
+          <div key={i} className="ctx-div" />
+        ) : (
+          <div
+            key={i}
+            className={'ctx-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' disabled' : '')}
+            onMouseEnter={() => setSub(it.submenu ? i : null)}
+            onClick={() => {
+              if (it.disabled || it.submenu) return;
+              hide();
+              it.onClick?.();
+            }}
+          >
+            {it.label}
+            {it.submenu && <span className="arrow"><Icon name="chevronRight" size={13} /></span>}
+            {it.submenu && sub === i && (
+              <div className="ctx-sub">
+                <MenuList items={it.submenu} x={pos.x + 190} y={pos.y + i * 30} />
+              </div>
+            )}
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+function ContextMenu() {
+  const menu = useMenu((s) => s.menu);
+  const hide = useMenu((s) => s.hide);
+  useEffect(() => {
+    if (!menu) return;
+    const h = () => hide();
+    window.addEventListener('mousedown', h);
+    window.addEventListener('blur', h);
+    return () => (window.removeEventListener('mousedown', h), window.removeEventListener('blur', h));
+  }, [menu, hide]);
+  if (!menu) return null;
+  return <MenuList items={menu.items} x={menu.x} y={menu.y} />;
+}
+
+export default function App() {
+  const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus } = useStore();
+  const showMenu = useMenu((s) => s.show);
+  const { lang, setLang } = useLang();
+  const tabPapers = useLiveQuery(() => db.papers.where('id').anyOf(tabs).toArray(), [tabs.join()]) ?? [];
+  const backupInput = useRef<HTMLInputElement>(null);
+  const [libDir, setLibDir] = useState('');
+  const sync = useSync();
+  const [showSync, setShowSync] = useState(false);
+  const ghRepo = sync.state === 'off' ? '' : getGhConfig()?.repo ?? '';
+  const syncLabel = { off: t('设置同步'), syncing: t('同步中…'), ok: t('已同步'), offline: t('离线'), error: t('同步出错') }[ghRepo ? sync.state : 'off'];
+  useEffect(() => {
+    libraryFolder.info()?.then((i) => setLibDir(i.dir));
+    onSaveError((msg) => setStatus(t('保存到文献库文件夹失败：') + msg));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // close tabs for deleted papers
+  useEffect(() => {
+    if (!tabPapers) return;
+    const ids = new Set(tabPapers.map((p) => p.id));
+    tabs.forEach((t) => {
+      db.papers.get(t).then((p) => {
+        if (!p && !ids.has(t)) closeTab(t);
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabPapers]);
+
+  const mainLabel = view.kind === 'topic' ? t('主题库') : view.kind === 'recommend' ? t('推荐文献') : view.kind === 'questions' ? t('研究问题网络') : t('文献库');
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand"><span className="brand-mark"><Icon name="book" size={15} /></span>ResearchReview</div>
+        <div className="tabs">
+          <div className={'tab' + (activeTab === 'main' ? ' on' : '')} onClick={() => setActiveTab('main')}>
+            <Icon name={view.kind === 'topic' ? 'layers' : view.kind === 'recommend' ? 'sparkle' : view.kind === 'questions' ? 'network' : 'library'} size={14} /> {mainLabel}
+          </div>
+          {tabs.map((id) => {
+            const p = tabPapers.find((x) => x.id === id);
+            return (
+              <div
+                key={id}
+                className={'tab paper' + (activeTab === id ? ' on' : '')}
+                onClick={() => setActiveTab(id)}
+                onMouseDown={(e) => e.button === 1 && (e.preventDefault(), closeTab(id))}
+                title={p?.title}
+              >
+                <Icon name="fileText" size={14} /><span className="tab-title">{p ? `${authorShort(p)} ${p.year ?? ''} — ${p.title}` : '…'}</span>
+                <b className="x" onClick={(e) => (e.stopPropagation(), closeTab(id))}><Icon name="x" size={12} /></b>
+              </div>
+            );
+          })}
+        </div>
+        <div className="seg lang-seg" title="语言 / 言語">
+          <button className={lang === 'zh' ? 'on' : ''} onClick={() => setLang('zh')}>中文</button>
+          <button className={lang === 'ja' ? 'on' : ''} onClick={() => setLang('ja')}>日本語</button>
+        </div>
+        <button
+          className="mini light"
+          onClick={(e) =>
+            showMenu(e, [
+              ...(isWeb
+                ? ghRepo
+                  ? [
+                      { label: 'GitHub：' + ghRepo, disabled: true },
+                      { label: sync.state === 'error' || sync.state === 'offline' ? syncLabel + (sync.msg ? '：' + sync.msg.slice(0, 60) : '') : sync.last ? t('上次同步：') + new Date(sync.last).toLocaleTimeString() : syncLabel, disabled: true },
+                      ...(unsyncedCount() ? [{ label: t('还有 {n} 项等待上传', { n: unsyncedCount() }), disabled: true }] : []),
+                      { label: t('立即同步'), onClick: () => syncNow() },
+                      { label: t('同步设置…'), onClick: () => setShowSync(true) },
+                      { divider: true, label: '' },
+                    ]
+                  : [{ label: t('设置 GitHub 同步…'), onClick: () => setShowSync(true) }, { divider: true, label: '' }]
+                : []),
+              ...(isDesktop
+                ? [
+                    { label: t('文献库文件夹：') + libDir, disabled: true },
+                    { label: t('打开文献库文件夹'), onClick: () => libraryFolder.open() },
+                    { label: t('更改文献库文件夹…'), onClick: () => libraryFolder.change() },
+                    { divider: true, label: '' },
+                  ]
+                : []),
+              { label: t('导出完整备份（含 PDF）'), onClick: async () => { setStatus(t('正在打包备份…')); downloadBlob(await exportBackup(true), `research-review-backup-${new Date().toISOString().slice(0, 10)}.json`); setStatus(''); } },
+              { label: t('导出数据备份（不含 PDF）'), onClick: async () => downloadBlob(await exportBackup(false), `research-review-data-${new Date().toISOString().slice(0, 10)}.json`) },
+              { label: t('从备份恢复…'), onClick: () => backupInput.current?.click() },
+            ])
+          }
+        >
+          {isWeb ? (
+            <>
+              <span className={'sync-dot ' + (ghRepo ? sync.state : 'off')} /> {syncLabel}
+            </>
+          ) : (
+            <>
+              <Icon name="settings" size={14} /> {isDesktop ? t('数据') : t('备份')}
+            </>
+          )}
+        </button>
+        <input
+          ref={backupInput}
+          type="file"
+          accept=".json"
+          hidden
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (!f) return;
+            try {
+              setStatus(t('正在恢复…'));
+              await importBackup(await f.text());
+              setStatus(t('恢复完成'));
+            } catch (err) {
+              setStatus(t('恢复失败：') + (err as Error).message);
+            }
+            setTimeout(() => setStatus(''), 4000);
+          }}
+        />
+      </header>
+      <div className="body">
+        <div className="main-area" style={{ display: activeTab === 'main' ? 'flex' : 'none' }}>
+          <Sidebar />
+          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <QuestionView focus={view.focus} /> : <TopicView topicId={view.topicId} />}</main>
+        </div>
+        {tabs.map((id) => (
+          <Reader key={id} paperId={id} active={activeTab === id} />
+        ))}
+      </div>
+      {status && <div className="status-toast">{status}</div>}
+      {showSync && <SyncSettings onClose={() => setShowSync(false)} />}
+      <Dialog />
+      <ContextMenu />
+    </div>
+  );
+}

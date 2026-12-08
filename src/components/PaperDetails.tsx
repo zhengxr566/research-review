@@ -1,0 +1,208 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useRef, useState } from 'react';
+import { db, type Paper } from '../db';
+import { attachPdf, updatePaper } from '../lib/actions';
+import { apaReference, inTextCitation, toBibTeX } from '../lib/citation';
+import { resolveMetadata } from '../lib/crossref';
+import { useStore } from '../store';
+import PanelResizer from './PanelResizer';
+import PaperQuestions from './PaperQuestions';
+import Icon from './Icon';
+import { t } from '../i18n';
+
+/** open a web link in the system browser (the desktop app routes window.open to the default browser) */
+function openLink(url: string) {
+  let u = url.trim();
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u.replace(/^\/+/, '');
+  window.open(u, '_blank', 'noopener');
+}
+const doiUrl = (doi: string) => 'https://doi.org/' + doi.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '');
+
+function Field({
+  label,
+  value,
+  onSave,
+  multiline,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onSave: (v: string) => void;
+  multiline?: boolean;
+  placeholder?: string;
+}) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const commit = () => v !== value && onSave(v);
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {multiline ? (
+        <textarea value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} rows={4} />
+      ) : (
+        <input value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+      )}
+    </label>
+  );
+}
+
+export function TagEditor({ tags, onChange, placeholder = t('添加标签，回车确认') }: { tags: string[]; onChange: (t: string[]) => void; placeholder?: string }) {
+  const [v, setV] = useState('');
+  const commit = () => {
+    const nt = v.trim().replace(/^#/, '');
+    if (nt && !tags.includes(nt)) onChange([...tags, nt]);
+    setV('');
+  };
+  return (
+    <div className="tag-editor">
+      {tags.map((t) => (
+        <span key={t} className="tag">
+          {t}
+          <b onClick={() => onChange(tags.filter((x) => x !== t))}><Icon name="x" size={11} /></b>
+        </span>
+      ))}
+      <input
+        value={v}
+        placeholder={placeholder}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return; // IME (中文输入法) composing
+          if ((e.key === 'Enter' || e.key === ',' || e.key === '，' || e.key === '、') && v.trim()) {
+            e.preventDefault();
+            commit();
+          } else if (e.key === 'Backspace' && !v && tags.length) onChange(tags.slice(0, -1));
+        }}
+        onBlur={commit}
+      />
+    </div>
+  );
+}
+
+export default function PaperDetails({ paper, multi = 0, inReader = false }: { paper?: Paper; multi?: number; inReader?: boolean }) {
+  const openPaper = useStore((s) => s.openPaper);
+  const setStatus = useStore((s) => s.setStatus);
+  const collections = useLiveQuery(() => db.collections.toArray(), []) ?? [];
+  const topicItems = useLiveQuery(() => (paper ? db.topicItems.where('paperId').equals(paper.id).toArray() : []), [paper?.id]) ?? [];
+  const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
+  const [tab, setTab] = useState<'info' | 'notes' | 'questions'>('info');
+  const qCount = useLiveQuery(() => (paper ? db.questionLinks.where('paperId').equals(paper.id).count() : 0), [paper?.id]) ?? 0;
+  const attachInput = useRef<HTMLInputElement>(null);
+
+  if (!paper)
+    return (
+      <aside className="details">
+        <PanelResizer storageKey="rr.w.details" edge="left" min={260} max={720} />
+        <div className="details-empty">{multi ? t('已选择 {n} 篇文献', { n: multi }) : t('选择一篇文献查看详情')}</div>
+      </aside>
+    );
+
+  const save = (changes: Partial<Paper>) => updatePaper(paper.id, changes);
+  const fetchDoi = async () => {
+    setStatus(paper.doi ? t('正在通过 DOI 获取元数据…') : t('正在联网查找文献信息…'));
+    try {
+      const cr = await resolveMetadata(paper);
+      if (cr) await save(cr);
+      setStatus(cr ? t('已更新元数据') : paper.doi ? t('未找到该 DOI') : t('没有在 CrossRef 找到匹配的文献'));
+    } catch {
+      setStatus(t('网络错误，无法获取'));
+    }
+    setTimeout(() => setStatus(''), 3000);
+  };
+  const topicNames = [...new Set(topicItems.map((i) => topics.find((t) => t.id === i.topicId)?.name).filter(Boolean))];
+
+  return (
+    <aside className={'details' + (inReader ? ' in-reader' : '')}>
+      {!inReader && <PanelResizer storageKey="rr.w.details" edge="left" min={260} max={720} />}
+      <div className="seg">
+        <button className={tab === 'info' ? 'on' : ''} onClick={() => setTab('info')}>{t('详情')}</button>
+        <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>{t('笔记')}</button>
+        {!inReader && <button className={tab === 'questions' ? 'on' : ''} onClick={() => setTab('questions')}>{t('问题')} {qCount || ''}</button>}
+      </div>
+      {tab === 'questions' && !inReader ? (
+        <div className="details-body pq-scroll"><PaperQuestions paperId={paper.id} /></div>
+      ) : tab === 'info' ? (
+        <div className="details-body">
+          {!inReader && (
+            <div className="row gap">
+              {paper.hasFile ? (
+                <button className="primary" onClick={() => openPaper(paper.id)}>{t('阅读 PDF')}</button>
+              ) : (
+                <button onClick={() => attachInput.current?.click()}>{t('附加 PDF…')}</button>
+              )}
+              <button onClick={() => navigator.clipboard.writeText(apaReference(paper))} title={t('复制 APA 参考文献')}>{t('复制引用')}</button>
+              <button onClick={() => navigator.clipboard.writeText(toBibTeX(paper))}>{t('复制 BibTeX')}</button>
+              <input ref={attachInput} type="file" accept=".pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) attachPdf(paper.id, f); e.target.value = ''; }} />
+            </div>
+          )}
+          <Field label={t('标题')} value={paper.title} onSave={(v) => save({ title: v })} multiline />
+          <Field
+            label={t('作者（; 分隔）')}
+            value={paper.authors.join('; ')}
+            onSave={(v) => save({ authors: v.split(';').map((s) => s.trim()).filter(Boolean) })}
+          />
+          <div className="grid2">
+            <Field label={t('年份')} value={paper.year?.toString() ?? ''} onSave={(v) => save({ year: parseInt(v) || undefined })} />
+            <Field label={t('引用键')} value={paper.citeKey} onSave={(v) => v && save({ citeKey: v.replace(/\s/g, '') })} />
+          </div>
+          <Field label={t('期刊 / 出版物')} value={paper.journal ?? ''} onSave={(v) => save({ journal: v })} />
+          <div className="grid3">
+            <Field label={t('卷')} value={paper.volume ?? ''} onSave={(v) => save({ volume: v })} />
+            <Field label={t('期')} value={paper.issue ?? ''} onSave={(v) => save({ issue: v })} />
+            <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
+          </div>
+          <div className="doi-row">
+            <Field label="DOI" value={paper.doi ?? ''} onSave={(v) => save({ doi: v.trim() })} />
+            <button onClick={fetchDoi} title={t('根据 DOI（没有时按标题）从 CrossRef 更新年份、期刊等信息')}><Icon name="refresh" size={13} /> {t('获取')}</button>
+            <button className="icon-only" disabled={!paper.doi?.trim()} onClick={() => openLink(doiUrl(paper.doi!))} title={t('在浏览器中打开 DOI 链接')}><Icon name="external" size={14} /></button>
+          </div>
+          <div className="doi-row">
+            <Field label="URL" value={paper.url ?? ''} onSave={(v) => save({ url: v })} />
+            <button disabled={!paper.url?.trim()} onClick={() => openLink(paper.url!)} title={t('在浏览器中打开')}><Icon name="external" size={13} /> {t('打开')}</button>
+          </div>
+          <Field label={t('摘要')} value={paper.abstract ?? ''} onSave={(v) => save({ abstract: v })} multiline />
+          <label className="field">
+            <span>{t('标签')}</span>
+            <TagEditor tags={paper.tags} onChange={(tags) => save({ tags })} />
+          </label>
+          <label className="field">
+            <span>{t('关键词')}</span>
+            <TagEditor tags={paper.keywords} onChange={(keywords) => save({ keywords })} placeholder={t('添加关键词')} />
+          </label>
+          <div className="field">
+            <span>{t('文献集')}</span>
+            <div className="chips">
+              {collections.map((c) => (
+                <label key={c.id} className="chk">
+                  <input
+                    type="checkbox"
+                    checked={paper.collectionIds.includes(c.id)}
+                    onChange={(e) =>
+                      save({ collectionIds: e.target.checked ? [...paper.collectionIds, c.id] : paper.collectionIds.filter((x) => x !== c.id) })
+                    }
+                  />
+                  {c.name}
+                </label>
+              ))}
+              {!collections.length && <em className="muted">{t('暂无文献集')}</em>}
+            </div>
+          </div>
+          {topicNames.length > 0 && (
+            <div className="field">
+              <span>{t('已收录于主题库')}</span>
+              <div className="chips">{topicNames.map((n) => <span key={n} className="tag">{n}</span>)}</div>
+            </div>
+          )}
+          <div className="field">
+            <span>{t('引用格式')}</span>
+            <div className="cite-preview">({inTextCitation(paper)})<br />{apaReference(paper)}</div>
+          </div>
+          {paper.fileName && <div className="muted small">{t('文件：')}{paper.fileName}</div>}
+        </div>
+      ) : (
+        <div className="details-body notes">
+          <Field label={t('对这篇文献的笔记')} value={paper.notes ?? ''} onSave={(v) => save({ notes: v })} multiline placeholder={t('写下你的阅读笔记…')} />
+        </div>
+      )}
+    </aside>
+  );
+}

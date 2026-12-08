@@ -1,0 +1,77 @@
+{
+  "name": "research-review",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "preview": "vite preview",
+    "desktop": "vite build && electron .",
+    "dist": "vite build && electron-builder --win"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dexie": "^4.4.7",
+    "dexie-react-hooks": "^4.4.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "marked": "^18.4.0",
+    "nanoid": "^6.0.2",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "zustand": "^5.1.0"
+  },
+  "main": "electron/main.cjs",
+  "description": "文献阅读与主题整理工具",
+  "author": "ResearchReview",
+  "build": {
+    "appId": "local.researchreview.app",
+    "productName": "ResearchReview",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ResearchReview",
+      "artifactName": "ResearchReview-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "ResearchReview-Portable-${version}.${ext}"
+    }
+  }
+}

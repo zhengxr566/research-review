@@ -1,0 +1,255 @@
+import Dexie, { type Table } from 'dexie';
+
+export interface Paper {
+  id: string;
+  title: string;
+  authors: string[]; // "Last, First"
+  year?: number;
+  journal?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  doi?: string;
+  url?: string;
+  abstract?: string;
+  keywords: string[];
+  tags: string[];
+  collectionIds: string[];
+  citeKey: string;
+  favorite: boolean;
+  read: boolean;
+  addedAt: number;
+  lastOpenedAt?: number;
+  hasFile: boolean;
+  fileName?: string;
+  fullText?: string;
+  notes?: string; // general paper notes
+  type?: string; // article, book, ...
+}
+
+export interface PaperFile {
+  paperId: string;
+  data: Blob;
+}
+
+/** Paper collections (folders in "My Library") */
+export interface Collection {
+  id: string;
+  name: string;
+  parentId: string | null;
+  order: number;
+}
+
+/** A normalized rect in page coordinates (0..1) */
+export interface NRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Annotation {
+  id: string;
+  paperId: string;
+  page: number; // 1-based
+  kind: 'highlight' | 'note';
+  rects: NRect[];
+  text: string;
+  color: string;
+  note: string;
+  createdAt: number;
+  topicItemIds: string[];
+}
+
+/** Folders that hold topic libraries */
+export interface TopicFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  order: number;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface Topic {
+  id: string;
+  name: string;
+  description: string;
+  folderId: string | null;
+  categories: Category[];
+  createdAt: number;
+  order: number;
+}
+
+/** An item collected into a topic library: an excerpt or a whole paper */
+export interface TopicItem {
+  id: string;
+  topicId: string;
+  type: 'excerpt' | 'paper';
+  paperId: string;
+  annotationId?: string;
+  page?: number;
+  text: string; // excerpt text (empty for paper items)
+  categoryId: string | null;
+  labels: string[];
+  comment: string;
+  order: number;
+  createdAt: number;
+}
+
+/** Writing documents / memos attached to a topic */
+export interface TopicDoc {
+  id: string;
+  topicId: string;
+  title: string;
+  kind: 'memo' | 'draft';
+  content: string; // markdown with [@citeKey] citations
+  updatedAt: number;
+  order: number;
+}
+
+/** A research question: a node of the question network; can have sub-questions */
+export interface ResearchQuestion {
+  id: string;
+  text: string;
+  parentId: string | null;
+  note: string;
+  createdAt: number;
+  order: number;
+  networkId?: string; // which question network it belongs to (missing = 'default')
+  x?: number; // remembered position in the network view
+  y?: number;
+}
+
+/** A separate research-question network (one theme / project) */
+export interface QuestionNet {
+  id: string;
+  name: string;
+  order: number;
+  createdAt: number;
+}
+
+export type QuestionRole = 'raises' | 'supports' | 'refutes' | 'method' | 'background' | 'related';
+
+/** A paper attached to a research question, with its role and a one-line finding */
+export interface QuestionLink {
+  id: string;
+  questionId: string;
+  paperId: string;
+  role: QuestionRole;
+  finding: string;
+  page?: number;
+  createdAt: number;
+}
+
+/** A paper suggested by the recommendation section (not yet in the library) */
+export interface RecItem {
+  oaId: string; // OpenAlex work id, e.g. W2919115771
+  title: string;
+  authors: string[]; // "Last, First"
+  year?: number;
+  date?: string; // publication date, YYYY-MM-DD
+  journal?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  doi?: string;
+  url?: string;
+  oaUrl?: string; // open-access full text
+  abstract?: string;
+  citedBy: number;
+  score: number;
+  seedPaperIds: string[]; // library papers this suggestion is connected to
+  citesSeeds: number; // how many library papers it cites
+  terms?: string[]; // keywords of the scope it matches
+}
+
+/** Saved recommendations for one scope ('all' or a collection id); refreshed only on demand */
+export interface Recommendation {
+  id: string;
+  updatedAt: number;
+  seedCount: number; // papers found in OpenAlex
+  paperCount?: number; // papers in the scope
+  keywords?: string[]; // keywords extracted from the scope's papers
+  badDoi?: { paperId: string; doi: string; oaTitle: string }[]; // DOI points to a different paper
+  related: RecItem[];
+  latest: RecItem[];
+  dismissed: string[]; // OpenAlex ids the user is not interested in
+  done?: string[]; // OpenAlex ids the user has finished with (removed from the list)
+}
+
+class RRDatabase extends Dexie {
+  papers!: Table<Paper, string>;
+  files!: Table<PaperFile, string>;
+  collections!: Table<Collection, string>;
+  annotations!: Table<Annotation, string>;
+  topicFolders!: Table<TopicFolder, string>;
+  topics!: Table<Topic, string>;
+  topicItems!: Table<TopicItem, string>;
+  topicDocs!: Table<TopicDoc, string>;
+  recommendations!: Table<Recommendation, string>;
+  questions!: Table<ResearchQuestion, string>;
+  questionLinks!: Table<QuestionLink, string>;
+  questionNets!: Table<QuestionNet, string>;
+
+  constructor() {
+    super('research-review');
+    this.version(1).stores({
+      papers: 'id, title, year, addedAt, citeKey, doi, *tags, *collectionIds',
+      files: 'paperId',
+      collections: 'id, parentId',
+      annotations: 'id, paperId, page',
+      topicFolders: 'id, parentId',
+      topics: 'id, folderId',
+      topicItems: 'id, topicId, paperId, annotationId, categoryId',
+      topicDocs: 'id, topicId',
+    });
+    this.version(2).stores({ recommendations: 'id' });
+    this.version(3).stores({ questions: 'id, parentId', questionLinks: 'id, questionId, paperId' });
+    this.version(4).stores({ questionNets: 'id' });
+  }
+}
+
+export const db = new RRDatabase();
+
+// ---- change feed: lets the desktop app mirror every write to the local library folder ----
+export type MutationEvent =
+  | { table: string; type: 'put'; values: Record<string, unknown>[] }
+  | { table: string; type: 'delete'; keys: string[] }
+  | { table: string; type: 'deleteRange' };
+let mutationListener: ((e: MutationEvent) => void) | null = null;
+export function setMutationListener(fn: ((e: MutationEvent) => void) | null) {
+  mutationListener = fn;
+}
+db.use({
+  stack: 'dbcore',
+  name: 'rr-mirror',
+  create(down) {
+    return {
+      ...down,
+      table(name) {
+        const t = down.table(name);
+        return {
+          ...t,
+          mutate: async (req) => {
+            const res = await t.mutate(req);
+            if (mutationListener) {
+              if (req.type === 'add' || req.type === 'put') mutationListener({ table: name, type: 'put', values: req.values as Record<string, unknown>[] });
+              else if (req.type === 'delete') mutationListener({ table: name, type: 'delete', keys: req.keys as string[] });
+              else if (req.type === 'deleteRange') mutationListener({ table: name, type: 'deleteRange' });
+            }
+            return res;
+          },
+        };
+      },
+    };
+  },
+});
+
+if (navigator.storage?.persist) {
+  navigator.storage.persist().catch(() => {});
+}

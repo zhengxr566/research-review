@@ -1,0 +1,420 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { isDesktop, libraryFolder } from '../lib/storage';
+import { useMemo, useRef, useState } from 'react';
+import { db, type Paper, type QuestionRole } from '../db';
+import { createQuestion, linkPaper, questionTree, roleLabel, ROLES } from '../lib/questions';
+import {
+  addManualPaper,
+  addPapersToCollection,
+  addPapersToTopic,
+  deletePapers,
+  downloadBlob,
+  importBibTeX,
+  importPdfFiles,
+  refreshMetadata,
+  removePapersFromCollection,
+  updatePaper,
+} from '../lib/actions';
+import { authorShort, toBibTeX, toRIS } from '../lib/citation';
+import { lookupDOI } from '../lib/crossref';
+import { askForm, confirmDialog, useMenu, useStore } from '../store';
+import PaperDetails from './PaperDetails';
+import { DT_PAPERS } from './Sidebar';
+import Icon from './Icon';
+import { t } from '../i18n';
+
+type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt';
+
+/** Table columns; widths and visibility can be changed by the user and are remembered */
+type ColKey = SortKey;
+interface Col {
+  key: ColKey;
+  label: () => string;
+  cls: string;
+  width: number;
+  min: number;
+}
+const COLS: Col[] = [
+  { key: 'authors', label: () => t('作者'), cls: 'c-auth', width: 150, min: 60 },
+  { key: 'title', label: () => t('标题'), cls: 'c-title', width: 0, min: 120 },
+  { key: 'year', label: () => t('年份'), cls: 'c-year', width: 62, min: 44 },
+  { key: 'journal', label: () => t('期刊'), cls: 'c-jour', width: 180, min: 60 },
+  { key: 'volume', label: () => t('卷(期)'), cls: 'c-vol', width: 80, min: 44 },
+  { key: 'doi', label: () => 'DOI', cls: 'c-doi', width: 190, min: 60 },
+  { key: 'addedAt', label: () => t('添加时间'), cls: 'c-date', width: 96, min: 60 },
+];
+const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(COLS.map((c) => [c.key, c.width]));
+const DEFAULT_HIDDEN: ColKey[] = ['volume', 'doi'];
+function loadWidths(): Record<string, number> {
+  try {
+    return { ...DEFAULT_WIDTHS, ...JSON.parse(localStorage.getItem('rr.colW') || '{}') };
+  } catch {
+    return { ...DEFAULT_WIDTHS };
+  }
+}
+function loadHidden(): ColKey[] {
+  try {
+    const v = localStorage.getItem('rr.colHidden');
+    return v ? JSON.parse(v) : DEFAULT_HIDDEN;
+  } catch {
+    return DEFAULT_HIDDEN;
+  }
+}
+
+export default function LibraryView() {
+  const view = useStore((s) => s.view);
+  const filter = view.kind === 'library' ? view.filter : { kind: 'all' as const };
+  const selected = useStore((s) => s.selectedPaperIds);
+  const setSelected = useStore((s) => s.setSelected);
+  const openPaper = useStore((s) => s.openPaper);
+  const setStatus = useStore((s) => s.setStatus);
+  const showMenu = useMenu((s) => s.show);
+  const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
+  const collections = useLiveQuery(() => db.collections.toArray(), []) ?? [];
+  const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
+  const [query, setQuery] = useState('');
+  const [fullText, setFullText] = useState(false);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'addedAt', dir: -1 });
+  const [dragOver, setDragOver] = useState(false);
+  const [widths, setWidths] = useState(loadWidths);
+  const [hidden, setHidden] = useState(loadHidden);
+  const cols = COLS.filter((c) => !hidden.includes(c.key));
+  const saveWidths = (n: Record<string, number>) => (localStorage.setItem('rr.colW', JSON.stringify(n)), n);
+  const toggleCol = (k: ColKey) => {
+    const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
+    setHidden(next);
+    localStorage.setItem('rr.colHidden', JSON.stringify(next));
+  };
+  const startResize = (e: React.MouseEvent, c: Col) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const x0 = e.clientX;
+    const w0 = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect().width;
+    document.body.classList.add('col-resizing');
+    const move = (ev: MouseEvent) => setWidths((s) => ({ ...s, [c.key]: Math.max(c.min, Math.round(w0 + ev.clientX - x0)) }));
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      document.body.classList.remove('col-resizing');
+      setWidths((s) => saveWidths({ ...s }));
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+  const headerMenu = (e: React.MouseEvent) =>
+    showMenu(e, [
+      ...COLS.filter((c) => c.key !== 'title').map((c) => ({ label: (hidden.includes(c.key) ? '　 ' : '✓ ') + c.label(), onClick: () => toggleCol(c.key) })),
+      { divider: true, label: '' },
+      { label: t('恢复默认列宽'), onClick: () => setWidths(saveWidths({ ...DEFAULT_WIDTHS })) },
+    ]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const bibInput = useRef<HTMLInputElement>(null);
+  const lastClicked = useRef<string | null>(null);
+
+  const collectionId = filter.kind === 'collection' ? filter.id : null;
+  const title =
+    filter.kind === 'all' ? t('全部文献')
+    : filter.kind === 'recent' ? t('最近添加')
+    : filter.kind === 'favorites' ? t('收藏')
+    : filter.kind === 'unsorted' ? t('未归类')
+    : filter.kind === 'tag' ? t('标签 #{tag}', { tag: filter.tag })
+    : collections.find((c) => c.id === filter.id)?.name ?? t('文献集');
+
+  const rows = useMemo(() => {
+    let list = papers;
+    if (filter.kind === 'favorites') list = list.filter((p) => p.favorite);
+    else if (filter.kind === 'unsorted') list = list.filter((p) => !p.collectionIds.length);
+    else if (filter.kind === 'collection') list = list.filter((p) => p.collectionIds.includes(filter.id));
+    else if (filter.kind === 'tag') list = list.filter((p) => p.tags.includes(filter.tag));
+    else if (filter.kind === 'recent') list = list.filter((p) => Date.now() - p.addedAt < 14 * 864e5);
+    const q = query.trim().toLowerCase();
+    if (q) {
+      const terms = q.split(/\s+/);
+      list = list.filter((p) => {
+        const hay = [p.title, p.authors.join(' '), p.journal, p.year, p.tags.join(' '), p.keywords.join(' '), p.abstract, p.doi, p.notes, fullText ? p.fullText : '']
+          .join(' ')
+          .toLowerCase();
+        return terms.every((t) => hay.includes(t));
+      });
+    }
+    const val = (p: Paper) =>
+      sort.key === 'authors' ? (p.authors[0] ?? '').toLowerCase()
+      : sort.key === 'year' ? p.year ?? 0
+      : sort.key === 'addedAt' ? p.addedAt
+      : ((p[sort.key] as string) ?? '').toLowerCase();
+    return [...list].sort((a, b) => (val(a) > val(b) ? sort.dir : val(a) < val(b) ? -sort.dir : 0));
+  }, [papers, filter, query, fullText, sort]);
+
+  const onRowClick = (e: React.MouseEvent, id: string) => {
+    if (e.shiftKey && lastClicked.current) {
+      const a = rows.findIndex((r) => r.id === lastClicked.current);
+      const b = rows.findIndex((r) => r.id === id);
+      const [s, t] = a < b ? [a, b] : [b, a];
+      setSelected(rows.slice(s, t + 1).map((r) => r.id));
+    } else if (e.ctrlKey || e.metaKey) {
+      setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+      lastClicked.current = id;
+    } else {
+      setSelected([id]);
+      lastClicked.current = id;
+    }
+  };
+
+  const doImport = async (files: File[]) => {
+    const ids = await importPdfFiles(files, collectionId, setStatus);
+    if (ids.length) setSelected(ids);
+    setStatus(ids.length ? t('已导入 {n} 篇文献', { n: ids.length }) : t('没有找到 PDF 文件'));
+    setTimeout(() => setStatus(''), 3000);
+  };
+
+  const addManual = async () => {
+    const r = await askForm(t('手动添加文献'), [
+      { key: 'doi', label: t('DOI（填写后自动获取其他信息）'), placeholder: '10.xxxx/xxxxx' },
+      { key: 'title', label: t('标题') },
+      { key: 'authors', label: t('作者（用 ; 分隔，格式 姓, 名）'), placeholder: 'Smith, John; Wang, Li' },
+      { key: 'year', label: t('年份') },
+      { key: 'journal', label: t('期刊 / 出版物') },
+    ], t('添加'));
+    if (!r) return;
+    let meta: Partial<Paper> = {
+      title: r.title,
+      authors: r.authors ? r.authors.split(';').map((s) => s.trim()).filter(Boolean) : [],
+      year: r.year ? parseInt(r.year) || undefined : undefined,
+      journal: r.journal || undefined,
+      doi: r.doi || undefined,
+      collectionIds: collectionId ? [collectionId] : [],
+    };
+    if (r.doi) {
+      setStatus(t('正在查询 DOI …'));
+      try {
+        const cr = await lookupDOI(r.doi);
+        if (cr) meta = { ...cr, ...Object.fromEntries(Object.entries(meta).filter(([, v]) => v && (!Array.isArray(v) || v.length))) };
+      } catch {
+        /* ignore */
+      }
+      setStatus('');
+    }
+    const id = await addManualPaper(meta);
+    setSelected([id]);
+  };
+
+  const exportSel = (fmt: 'bib' | 'ris') => {
+    const list = (selected.length ? papers.filter((p) => selected.includes(p.id)) : rows);
+    const text = list.map(fmt === 'bib' ? toBibTeX : toRIS).join('\n\n');
+    downloadBlob(new Blob([text], { type: 'text/plain' }), `references.${fmt}`);
+  };
+
+  const rowMenu = (e: React.MouseEvent, p: Paper) => {
+    const ids = selected.includes(p.id) ? selected : [p.id];
+    if (!selected.includes(p.id)) setSelected([p.id]);
+    showMenu(e, [
+      { label: t('打开'), onClick: () => openPaper(p.id), disabled: !p.hasFile },
+      ...(isDesktop && p.hasFile ? [{ label: t('在文件夹中显示 PDF'), onClick: () => libraryFolder.showPdf(p.id) }] : []),
+      { label: p.favorite ? t('取消收藏') : t('收藏'), onClick: () => ids.forEach((id) => updatePaper(id, { favorite: !p.favorite })) },
+      { label: p.read ? t('标为未读') : t('标为已读'), onClick: () => ids.forEach((id) => updatePaper(id, { read: !p.read })) },
+      {
+        label: t('加入文献集'),
+        submenu: collections.length ? collections.map((c) => ({ label: c.name, onClick: () => addPapersToCollection(ids, c.id) })) : [{ label: t('（暂无文献集）'), disabled: true }],
+      },
+      {
+        label: t('加入主题库'),
+        submenu: topics.length ? topics.map((t) => ({ label: t.name, onClick: () => addPapersToTopic(t.id, ids) })) : [{ label: t('（暂无主题库）'), disabled: true }],
+      },
+      {
+        label: t('加入研究问题…'),
+        onClick: async () => {
+          const qs = await db.questions.toArray();
+          const tree = questionTree(qs);
+          const r = await askForm(
+            ids.length > 1 ? t('把 {n} 篇论文加入研究问题', { n: ids.length }) : t('加入研究问题'),
+            [
+              { key: 'q', label: t('研究问题'), type: 'select', value: tree[0]?.q.id ?? '__new__', options: [...tree.map(({ q, depth }) => ({ value: q.id, label: '　'.repeat(depth) + q.text })), { value: '__new__', label: t('＋ 新的研究问题（在下面填写）') }] },
+              { key: 'text', label: t('新问题（选了「新的研究问题」时填写）'), placeholder: t('例如：街路景观的连续性如何定量评价？') },
+              { key: 'role', label: t('论文的角色'), type: 'select', value: 'supports', options: ROLES.map((x) => ({ value: x, label: roleLabel(x) })) },
+            ],
+            t('添加'),
+          );
+          if (!r) return;
+          let qid = r.q;
+          if (qid === '__new__') {
+            if (!r.text?.trim()) return;
+            qid = await createQuestion(r.text);
+          }
+          for (const id of ids) await linkPaper(qid, id, r.role as QuestionRole);
+          setStatus(t('已加入研究问题'));
+          setTimeout(() => setStatus(''), 2000);
+        },
+      },
+      ...(collectionId ? [{ label: t('从此文献集移除'), onClick: () => removePapersFromCollection(ids, collectionId) }] : []),
+      {
+        label: t('联网更新文献信息（DOI、年份、期刊…）'),
+        onClick: async () => {
+          const n = await refreshMetadata(ids, setStatus);
+          setStatus(t('已更新 {n}/{m} 篇', { n, m: ids.length }));
+          setTimeout(() => setStatus(''), 3000);
+        },
+      },
+      { label: t('导出 BibTeX'), onClick: () => downloadBlob(new Blob([papers.filter((x) => ids.includes(x.id)).map(toBibTeX).join('\n\n')]), 'references.bib') },
+      { divider: true, label: '' },
+      {
+        label: t('删除 {n} 篇文献', { n: ids.length }),
+        danger: true,
+        onClick: async () => {
+          if (await confirmDialog(t('删除文献'), t('确定删除选中的 {n} 篇文献？其 PDF、批注以及主题库中的相关摘录也会被删除，且无法恢复。', { n: ids.length }))) {
+            await deletePapers(ids);
+            setSelected([]);
+          }
+        },
+      },
+    ]);
+  };
+
+  const th = (c: Col) => (
+    <th key={c.key} className={c.cls} onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? (-s.dir as 1 | -1) : 1 }))}>
+      <span className="th-label">{c.label()} {sort.key === c.key ? (sort.dir === 1 ? '▲' : '▼') : ''}</span>
+      {c.key !== 'title' && (
+        <span
+          className="col-resize"
+          title={t('拖动调整列宽，双击恢复')}
+          onMouseDown={(e) => startResize(e, c)}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => (e.stopPropagation(), setWidths((s) => saveWidths({ ...s, [c.key]: c.width })))}
+        />
+      )}
+    </th>
+  );
+  const cell = (c: Col, p: Paper) => {
+    switch (c.key) {
+      case 'authors':
+        return <td key={c.key} className="c-auth" title={p.authors.join('; ')}>{authorShort(p)}</td>;
+      case 'title':
+        return (
+          <td key={c.key} className={'c-title' + (p.read ? '' : ' bold')} title={p.title}>
+            {p.title}
+            {p.tags.length > 0 && <span className="row-tags">{p.tags.map((t) => <span key={t} className="tag sm">#{t}</span>)}</span>}
+          </td>
+        );
+      case 'year':
+        return <td key={c.key} className="c-year">{p.year ?? ''}</td>;
+      case 'journal':
+        return <td key={c.key} className="c-jour" title={p.journal}>{p.journal ?? ''}</td>;
+      case 'volume':
+        return <td key={c.key} className="c-vol">{p.volume ?? ''}{p.issue ? `(${p.issue})` : ''}</td>;
+      case 'doi':
+        return <td key={c.key} className="c-doi" title={p.doi}>{p.doi ?? ''}</td>;
+      default:
+        return <td key={c.key} className="c-date">{new Date(p.addedAt).toLocaleDateString()}</td>;
+    }
+  };
+
+  const detailPaper = selected.length === 1 ? papers.find((p) => p.id === selected[0]) : undefined;
+
+  return (
+    <div className="library">
+      <div
+        className={'lib-main' + (dragOver ? ' dragover' : '')}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) (e.preventDefault(), setDragOver(true));
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          setDragOver(false);
+          doImport([...e.dataTransfer.files]);
+        }}
+      >
+        <div className="toolbar">
+          <h2>{title}</h2>
+          <button className="primary" onClick={() => fileInput.current?.click()}><Icon name="plus" size={14} /> {t('添加 PDF')}</button>
+          <button onClick={addManual}>{t('手动录入')}</button>
+          <button
+            onClick={(e) =>
+              showMenu(e, [
+                { label: t('导入 BibTeX…'), onClick: () => bibInput.current?.click() },
+                { divider: true, label: '' },
+                { label: selected.length ? t('导出选中 {n} 篇为 BibTeX', { n: selected.length }) : t('导出当前列表为 BibTeX'), onClick: () => exportSel('bib') },
+                { label: selected.length ? t('导出选中 {n} 篇为 RIS', { n: selected.length }) : t('导出当前列表为 RIS'), onClick: () => exportSel('ris') },
+              ])
+            }
+          >
+            {t('导入 / 导出')} <Icon name="chevronDown" size={12} />
+          </button>
+          <div className="spacer" />
+          <div className="search-box"><Icon name="search" size={14} /><input className="search" placeholder={t('搜索标题、作者、标签…')} value={query} onChange={(e) => setQuery(e.target.value)} /></div>
+          <label className="chk" title={t('同时搜索 PDF 全文')}>
+            <input type="checkbox" checked={fullText} onChange={(e) => setFullText(e.target.checked)} />{t('全文')}
+          </label>
+          <input ref={fileInput} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(e) => { doImport([...(e.target.files ?? [])]); e.target.value = ''; }} />
+          <input
+            ref={bibInput}
+            type="file"
+            accept=".bib,.txt"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) {
+                const n = await importBibTeX(await f.text(), collectionId);
+                setStatus(t('已从 BibTeX 导入 {n} 条', { n }));
+                setTimeout(() => setStatus(''), 3000);
+              }
+            }}
+          />
+        </div>
+        <div className="table-wrap">
+          <table className="paper-table" style={{ minWidth: 102 + 260 + cols.reduce((s, c) => s + (c.key === 'title' ? 0 : widths[c.key] ?? c.width), 0) }}>
+            <colgroup>
+              <col style={{ width: 34 }} />
+              <col style={{ width: 34 }} />
+              <col style={{ width: 34 }} />
+              {cols.map((c) => <col key={c.key} style={c.key === 'title' ? undefined : { width: widths[c.key] ?? c.width }} />)}
+            </colgroup>
+            <thead onContextMenu={headerMenu} title={t('右键选择显示哪些列')}>
+              <tr>
+                <th className="c-ico"><Icon name="star" size={13} /></th>
+                <th className="c-ico"><span className="dot unread" /></th>
+                <th className="c-ico"><Icon name="paperclip" size={13} /></th>
+                {cols.map(th)}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => (
+                <tr
+                  key={p.id}
+                  className={selected.includes(p.id) ? 'sel' : ''}
+                  onClick={(e) => onRowClick(e, p.id)}
+                  onDoubleClick={() => p.hasFile && openPaper(p.id)}
+                  onContextMenu={(e) => rowMenu(e, p)}
+                  draggable
+                  onDragStart={(e) => {
+                    const ids = selected.includes(p.id) ? selected : [p.id];
+                    e.dataTransfer.setData(DT_PAPERS, JSON.stringify(ids));
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                >
+                  <td className="c-ico" onClick={(e) => (e.stopPropagation(), updatePaper(p.id, { favorite: !p.favorite }))}>
+                    <span className={'star' + (p.favorite ? ' on' : '')}><Icon name={p.favorite ? 'starFill' : 'star'} size={14} /></span>
+                  </td>
+                  <td className="c-ico" onClick={(e) => (e.stopPropagation(), updatePaper(p.id, { read: !p.read }))} title={p.read ? t('已读') : t('未读')}>
+                    <span className={'dot' + (p.read ? '' : ' unread')} />
+                  </td>
+                  <td className="c-ico">{p.hasFile ? <Icon name="fileText" size={14} className="faint" /> : ''}</td>
+                  {cols.map((c) => cell(c, p))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!rows.length && (
+            <div className="empty-big">
+              <div className="big"><Icon name="library" size={40} /></div>
+              <p>{papers.length ? t('没有匹配的文献') : t('把 PDF 文件拖到这里，或点击「添加 PDF」开始建立文献库')}</p>
+            </div>
+          )}
+        </div>
+        <div className="lib-foot">{t('{n} 篇', { n: rows.length })} {selected.length > 1 ? '· ' + t('已选 {n} 篇（可拖到左侧文献集或主题库）', { n: selected.length }) : ''}</div>
+      </div>
+      <PaperDetails paper={detailPaper} multi={selected.length > 1 ? selected.length : 0} />
+    </div>
+  );
+}
