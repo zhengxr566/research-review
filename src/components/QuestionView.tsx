@@ -4,7 +4,8 @@ import { db, type Paper, type QuestionLink, type QuestionRole, type ResearchQues
 import { authorShort } from '../lib/citation';
 import { createQuestion, deleteQuestion, ensureNets, linkPaper, moveToNet, netOf, promptDeleteNet, promptNewNet, promptRenameNet, questionTree, ROLE_COLOR, roleLabel, ROLES, unlink, updateLink, updateQuestion, wouldLoop } from '../lib/questions';
 import { askText, confirmDialog, useMenu, useStore } from '../store';
-import NetGraph, { type GEdge, type GNode } from './NetGraph';
+import CardBoard from './CardBoard';
+import { cardId, CARD_COLORS, removeCard, updateCard } from '../lib/board';
 import QuestionTable from './QuestionTable';
 import PaperQuestions from './PaperQuestions';
 import PanelResizer from './PanelResizer';
@@ -58,7 +59,10 @@ export default function QuestionView({ focus, nonce }: { focus?: string; nonce?:
   const [editId, setEditId] = useState<string | null>(null);
   const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
   const paperMap = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers]);
-  const [mode, setMode] = useState<'table' | 'graph'>(() => (localStorage.getItem('rr.qMode') === 'graph' ? 'graph' : 'table'));
+  const [mode, setMode] = useState<'table' | 'split' | 'board'>(() => {
+    const m = localStorage.getItem('rr.qMode');
+    return m === 'table' ? 'table' : m === 'graph' || m === 'board' ? 'board' : 'split';
+  });
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsedState] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem('rr.qCollapsed') || '[]')));
   const setCollapsed = (c: Set<string>) => (localStorage.setItem('rr.qCollapsed', JSON.stringify([...c])), setCollapsedState(c));
@@ -86,35 +90,15 @@ export default function QuestionView({ focus, nonce }: { focus?: string; nonce?:
   }, [netId, questions]);
   const setModeSaved = (m: typeof mode) => (localStorage.setItem('rr.qMode', m), setMode(m));
 
-  // ---- graph data ----
-  const { nodes, edges } = useMemo(() => {
-    const nodes: GNode[] = [];
-    const edges: GEdge[] = [];
-    const qIds = new Set(questions.map((q) => q.id));
-    for (const q of questions) {
-      nodes.push({ id: 'q:' + q.id, kind: 'question', label: q.text || t('（未命名问题）'), title: q.text + (q.note ? '\n\n' + q.note : '') });
-      if (q.parentId && qIds.has(q.parentId)) edges.push({ a: 'q:' + q.parentId, b: 'q:' + q.id, color: '#1f5f4a', kind: 'sub' });
-    }
-    const count = new Map<string, number>();
-    for (const l of links) if (qIds.has(l.questionId) && paperMap.has(l.paperId)) count.set(l.paperId, (count.get(l.paperId) ?? 0) + 1);
-    for (const [pid, n] of count) {
-      const p = paperMap.get(pid)!;
-      nodes.push({ id: 'p:' + pid, kind: 'paper', label: paperLabel(p), title: `${p.title}\n${p.authors.join('; ')} ${p.year ?? ''}`, weight: n });
-    }
-    for (const l of links)
-      if (qIds.has(l.questionId) && paperMap.has(l.paperId))
-        edges.push({ a: 'q:' + l.questionId, b: 'p:' + l.paperId, color: ROLE_COLOR[l.role], kind: 'link', dashed: l.role === 'background' || l.role === 'related' });
-    return { nodes, edges };
-  }, [questions, links, paperMap]);
-
   const selQ = selected?.startsWith('q:') ? questions.find((q) => q.id === selected.slice(2)) : undefined;
   const selP = selected?.startsWith('p:') ? paperMap.get(selected.slice(2)) : undefined;
+  const selN = useLiveQuery(async () => (selected?.startsWith('n:') ? (await db.boardCards.get(cardId(netId, selected))) ?? null : null), [selected, netId]);
 
   const newQuestion = async (parentId: string | null = null) => {
     const id = await createQuestion('', parentId, netId);
     setFilter('');
     setEditId(id);
-    if (mode === 'graph') setPanelHidden(false);
+    if (mode === 'board') setPanelHidden(false);
     if (parentId && collapsed.has(parentId)) { const n = new Set(collapsed); n.delete(parentId); setCollapsed(n); }
     setSelected('q:' + id);
   };
@@ -141,7 +125,7 @@ export default function QuestionView({ focus, nonce }: { focus?: string; nonce?:
     return (
       <div className="qv-panel-body">
         <div className="qv-label">{t('研究问题')}</div>
-        <Editable key={q.id} className="qv-qtext" value={q.text} rows={3} autoFocus={mode === 'graph' && editId === q.id} placeholder={t('输入研究问题')} onSave={(v) => v.trim() && updateQuestion(q.id, { text: v.trim() })} />
+        <Editable key={q.id} className="qv-qtext" value={q.text} rows={3} autoFocus={mode === 'board' && editId === q.id} placeholder={t('输入研究问题')} onSave={(v) => v.trim() && updateQuestion(q.id, { text: v.trim() })} />
         {nets.length > 1 && (
           <label className="field">
             <span>{t('所属网络')}</span>
@@ -238,6 +222,22 @@ export default function QuestionView({ focus, nonce }: { focus?: string; nonce?:
     </div>
   );
 
+  const notePanel = (c: NonNullable<typeof selN>) => (
+    <div className="qv-panel-body">
+      <div className="qv-label">{t('笔记卡片')}</div>
+      <Editable key={c.id} className="qv-notetext" value={c.text ?? ''} rows={14} placeholder={t('第一行是标题…')} onSave={(v) => updateCard(netId, c.ref, { text: v })} />
+      <div className="qv-colors">
+        <span className={'qv-color' + (!c.color ? ' on' : '')} style={{ background: '#fff' }} title={t('默认')} onClick={() => updateCard(netId, c.ref, { color: undefined })} />
+        {Object.entries(CARD_COLORS).map(([k, [bg, bd]]) => (
+          <span key={k} className={'qv-color' + (c.color === k ? ' on' : '')} style={{ background: bg, borderColor: bd }} onClick={() => updateCard(netId, c.ref, { color: k })} />
+        ))}
+        <div className="spacer" />
+        <button className="danger" onClick={async () => { if (!c.text?.trim() || (await confirmDialog(t('删除卡片'), t('删除这张笔记卡片？')))) { await removeCard(netId, c.ref); setSelected(null); } }}>{t('删除')}</button>
+      </div>
+      <p className="muted small">{t('拖动卡片右侧的圆点连到其他卡片；双击连线添加文字。')}</p>
+    </div>
+  );
+
   const netMenu = (e: React.MouseEvent) =>
     curNet &&
     showMenu(e, [
@@ -260,14 +260,15 @@ export default function QuestionView({ focus, nonce }: { focus?: string; nonce?:
           </h2>
           <button className="primary" onClick={() => newQuestion(null)}><Icon name="plus" size={14} /> {t('新研究问题')}</button>
           <div className="seg">
-            <button className={mode === 'table' ? 'on' : ''} onClick={() => setModeSaved('table')}>{t('树状表')}</button>
-            <button className={mode === 'graph' ? 'on' : ''} onClick={() => setModeSaved('graph')}>{t('网络图')}</button>
+            <button className={mode === 'table' ? 'on' : ''} onClick={() => setModeSaved('table')} title={t('只看树状表')}>{t('树状表')}</button>
+            <button className={mode === 'split' ? 'on' : ''} onClick={() => setModeSaved('split')} title={t('左边树状表，右边白板，选中会联动')}>{t('左右并排')}</button>
+            <button className={mode === 'board' ? 'on' : ''} onClick={() => setModeSaved('board')} title={t('只看卡片白板')}>{t('白板')}</button>
           </div>
           <span className="muted small">{t('{q} 个问题 · {p} 篇论文', { q: questions.length, p: nPapers })}</span>
           <div className="spacer" />
-          {mode === 'table' && (
+          <div className="search-box"><Icon name="search" size={14} /><input className="search" placeholder={t('筛选问题、论文、结论…')} value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+          {mode !== 'board' && (
             <>
-              <div className="search-box"><Icon name="search" size={14} /><input className="search" placeholder={t('筛选问题、论文、结论…')} value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
               <button onClick={() => setCollapsed(new Set())} title={t('全部展开')}>{t('展开')}</button>
               <button onClick={() => setCollapsed(new Set(questions.map((q) => q.id)))} title={t('全部折叠')}>{t('折叠')}</button>
             </>
@@ -286,7 +287,9 @@ export default function QuestionView({ focus, nonce }: { focus?: string; nonce?:
         </div>
         <div className="qv-legend">
           {ROLES.map((r) => <span key={r}><i style={{ background: ROLE_COLOR[r] }} />{roleLabel(r)}</span>)}
-          {mode === 'graph' ? <span><i className="sub" />{t('子问题')}</span> : <span className="muted">{t('点单元格直接编辑 · 拖动 ⠿ 调整层级 · 双击论文打开 PDF')}</span>}
+          <span><i className="sub" />{t('子问题')}</span>
+          <span><i className="free" />{t('手动连线')}</span>
+          <span className="muted">{mode === 'table' ? t('点单元格直接编辑 · 拖动 ⠿ 调整层级 · 双击论文打开 PDF') : t('白板：双击空白处新建卡片 · 拖动卡片右侧圆点连线 · 滚轮平移，Ctrl+滚轮缩放')}</span>
         </div>
         {!questions.length ? (
           <div className="empty-big">
@@ -297,36 +300,55 @@ export default function QuestionView({ focus, nonce }: { focus?: string; nonce?:
             </p>
             <button className="primary" onClick={() => newQuestion(null)}><Icon name="plus" size={14} /> {t('新研究问题')}</button>
           </div>
-        ) : mode === 'graph' ? (
-          <NetGraph nodes={nodes} edges={edges} selected={selected} onSelect={setSelected} onOpen={open} focusNonce={focusNonce} />
         ) : (
-          <QuestionTable
-            questions={questions}
-            links={links}
-            paperMap={paperMap}
-            selected={selected}
-            onSelect={setSelected}
-            onAddChild={(pid) => newQuestion(pid)}
-            editId={editId}
-            onEditDone={() => setEditId(null)}
-            onAddPaper={(qid) => (setSelected('q:' + qid), setPanelHidden(false), setAddFocus(Date.now()))}
-            filter={filter}
-            collapsed={collapsed}
-            setCollapsed={setCollapsed}
-          />
+          <div className={'qv-body ' + mode}>
+            {mode !== 'board' && (
+              <div key={mode} className="qv-tablepane">
+                {mode === 'split' && <PanelResizer storageKey="rr.w.qtable" edge="right" min={320} max={1400} />}
+                <QuestionTable
+                  questions={questions}
+                  links={links}
+                  paperMap={paperMap}
+                  selected={selected}
+                  onSelect={setSelected}
+                  onAddChild={(pid) => newQuestion(pid)}
+                  editId={editId}
+                  onEditDone={() => setEditId(null)}
+                  onAddPaper={(qid) => (setSelected('q:' + qid), setPanelHidden(false), setAddFocus(Date.now()))}
+                  filter={filter}
+                  collapsed={collapsed}
+                  setCollapsed={setCollapsed}
+                />
+              </div>
+            )}
+            {mode !== 'table' && (
+              <CardBoard
+                netId={netId}
+                questions={questions}
+                links={links}
+                paperMap={paperMap}
+                selected={selected}
+                onSelect={setSelected}
+                onOpen={open}
+                onAddChild={(pid) => newQuestion(pid)}
+                focusNonce={focusNonce}
+                filter={filter}
+              />
+            )}
+          </div>
         )}
       </div>
       {panelHidden ? (
         <aside key="rail" className="qv-rail" onClick={() => setPanelHidden(false)} title={t('展开侧栏')}>
           <button className="mini"><Icon name="chevronLeft" size={14} /></button>
-          <span className="qv-rail-label">{selQ ? t('研究问题') + ' · ' + t('添加论文') : selP ? t('论文') : t('详情 / 添加论文')}</span>
+          <span className="qv-rail-label">{selQ ? t('研究问题') + ' · ' + t('添加论文') : selP ? t('论文') : selN ? t('笔记卡片') : t('详情 / 添加论文')}</span>
         </aside>
       ) : (
       <aside key="panel" className="qv-panel">
         <PanelResizer storageKey="rr.w.qpanel" edge="left" min={280} max={720} />
         <button className="mini qv-close" title={t('折叠侧栏')} onClick={() => setPanelHidden(true)}><Icon name="chevronRight" size={14} /></button>
-        {selQ ? questionPanel(selQ) : selP ? paperPanel(selP) : (
-          <div className="details-empty">{mode === 'table' ? t('选中一行，在这里查看详情、添加论文。') : t('点击网络中的问题或论文查看、编辑。双击论文打开 PDF。拖动节点调整位置，滚轮缩放。')}</div>
+        {selQ ? questionPanel(selQ) : selP ? paperPanel(selP) : selN ? notePanel(selN) : (
+          <div className="details-empty">{mode === 'table' ? t('选中一行，在这里查看详情、添加论文。') : t('选中表格的一行或白板上的卡片，在这里查看、编辑。双击空白处新建笔记卡片。')}</div>
         )}
       </aside>
       )}

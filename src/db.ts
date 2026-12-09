@@ -125,6 +125,29 @@ export interface ResearchQuestion {
   y?: number;
 }
 
+/** A card on a question network's whiteboard: where a question / paper sits, or a free note card */
+export interface BoardCard {
+  id: string; // `${netId}|${ref}`
+  netId: string;
+  ref: string; // 'q:<questionId>' | 'p:<paperId>' | 'n:<noteId>'
+  x: number;
+  y: number;
+  text?: string; // note cards: the note (first line is the title)
+  color?: string; // card colour name
+  pinned?: boolean; // paper cards: kept on the board even when not linked to a question
+  createdAt: number;
+}
+
+/** A connection drawn by hand between two cards of a whiteboard */
+export interface BoardEdge {
+  id: string;
+  netId: string;
+  from: string; // card refs
+  to: string;
+  label: string;
+  createdAt: number;
+}
+
 /** A separate research-question network (one theme / project) */
 export interface QuestionNet {
   id: string;
@@ -195,6 +218,8 @@ class RRDatabase extends Dexie {
   questions!: Table<ResearchQuestion, string>;
   questionLinks!: Table<QuestionLink, string>;
   questionNets!: Table<QuestionNet, string>;
+  boardCards!: Table<BoardCard, string>;
+  boardEdges!: Table<BoardEdge, string>;
 
   constructor() {
     super('research-review');
@@ -211,6 +236,7 @@ class RRDatabase extends Dexie {
     this.version(2).stores({ recommendations: 'id' });
     this.version(3).stores({ questions: 'id, parentId', questionLinks: 'id, questionId, paperId' });
     this.version(4).stores({ questionNets: 'id' });
+    this.version(5).stores({ boardCards: 'id, netId', boardEdges: 'id, netId' });
   }
 }
 

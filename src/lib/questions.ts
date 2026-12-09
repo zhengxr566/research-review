@@ -47,8 +47,10 @@ export async function createNet(name: string) {
 
 /** delete a network with all its questions and their paper links (papers stay in the library) */
 export async function deleteNet(id: string) {
-  await db.transaction('rw', db.questions, db.questionLinks, db.questionNets, async () => {
+  await db.transaction('rw', [db.questions, db.questionLinks, db.questionNets, db.boardCards, db.boardEdges], async () => {
     const qs = (await db.questions.toArray()).filter((q) => netOf(q) === id).map((q) => q.id);
+    await db.boardCards.where('netId').equals(id).delete();
+    await db.boardEdges.where('netId').equals(id).delete();
     await db.questionLinks.where('questionId').anyOf(qs).delete();
     await db.questions.bulkDelete(qs);
     await db.questionNets.delete(id);
@@ -106,7 +108,10 @@ export async function updateQuestion(id: string, changes: Partial<ResearchQuesti
 export async function deleteQuestion(id: string) {
   const q = await db.questions.get(id);
   if (!q) return;
-  await db.transaction('rw', db.questions, db.questionLinks, async () => {
+  const ref = 'q:' + id;
+  await db.transaction('rw', [db.questions, db.questionLinks, db.boardCards, db.boardEdges], async () => {
+    await db.boardCards.where('netId').equals(netOf(q)).filter((c) => c.ref === ref).delete();
+    await db.boardEdges.where('netId').equals(netOf(q)).filter((e) => e.from === ref || e.to === ref).delete();
     await db.questions.where('parentId').equals(id).modify({ parentId: q.parentId });
     await db.questionLinks.where('questionId').equals(id).delete();
     await db.questions.delete(id);

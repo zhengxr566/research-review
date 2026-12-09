@@ -103,6 +103,11 @@ export default function QuestionTable({
   const openPaper = useStore((s) => s.openPaper);
   const [widths, setWidths] = useState<Record<string, number>>(loadWidths);
   const [dropOn, setDropOn] = useState<string | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  // keep the selected row in view (the selection may come from the whiteboard)
+  useEffect(() => {
+    wrapRef.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
   const w = (k: string) => widths[k] ?? COLS.find((c) => c.key === k)!.w;
 
   const startResize = (e: React.MouseEvent, key: string) => {
@@ -278,7 +283,7 @@ export default function QuestionTable({
     .forEach((q, i) => renderQ(q, 0, String(i + 1)));
 
   return (
-    <div className={'qt-wrap' + (dropOn === '__root__' ? ' drop' : '')} onClick={() => onSelect(null)} onDragOver={(e) => onDragOverQ(e, null)} onDragLeave={() => setDropOn(null)} onDrop={(e) => onDropQ(e, null)}>
+    <div ref={wrapRef} className={'qt-wrap' + (dropOn === '__root__' ? ' drop' : '')} onClick={() => onSelect(null)} onDragOver={(e) => onDragOverQ(e, null)} onDragLeave={() => setDropOn(null)} onDrop={(e) => onDropQ(e, null)}>
       <table className="qt">
         <colgroup>{COLS.map((c) => <col key={c.key} style={{ width: w(c.key) }} />)}</colgroup>
         <thead>
