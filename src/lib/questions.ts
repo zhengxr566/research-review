@@ -2,6 +2,7 @@
 import { nanoid } from 'nanoid';
 import { db, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
 import { t } from '../i18n';
+import { askText, confirmDialog, useStore } from '../store';
 
 export const ROLES: QuestionRole[] = ['raises', 'supports', 'refutes', 'method', 'background', 'related'];
 
@@ -62,6 +63,31 @@ export async function moveToNet(id: string, networkId: string) {
   await db.transaction('rw', db.questions, async () => {
     for (const qid of ids) await db.questions.update(qid, qid === id ? { networkId, parentId: null } : { networkId });
   });
+}
+
+/** ask for a name and create a network; it becomes the current one */
+export async function promptNewNet() {
+  const name = await askText(t('新建问题网络'), '', t('例如：街路景观研究 / 博士论文第 3 章'));
+  if (!name?.trim()) return null;
+  const id = await createNet(name);
+  useStore.getState().setQNet(id);
+  return id;
+}
+
+export async function promptRenameNet(id: string, name: string) {
+  const v = await askText(t('重命名问题网络'), name);
+  if (v?.trim()) await db.questionNets.update(id, { name: v.trim() });
+}
+
+/** delete after confirmation; switches to another network if it was the current one */
+export async function promptDeleteNet(id: string, name: string) {
+  const nets = (await db.questionNets.toArray()).sort((a, b) => a.order - b.order);
+  if (nets.length < 2) return;
+  const n = (await db.questions.toArray()).filter((q) => netOf(q) === id).length;
+  if (!(await confirmDialog(t('删除问题网络'), t('删除「{name}」和其中的 {n} 个研究问题？论文本身不会被删除。', { name, n })))) return;
+  await deleteNet(id);
+  const st = useStore.getState();
+  if (st.qNet === id) st.setQNet(nets.find((x) => x.id !== id)!.id);
 }
 
 export async function createQuestion(text: string, parentId: string | null = null, networkId?: string) {

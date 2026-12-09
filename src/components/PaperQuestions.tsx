@@ -95,7 +95,7 @@ export default function PaperQuestions({ paperId, draft, onJump }: { paperId: st
   };
 
   const openNet = (questionId: string) => {
-    setView({ kind: 'questions', focus: questionId });
+    setView({ kind: 'questions', focus: questionId, nonce: Date.now() });
     setActiveTab('main');
   };
 

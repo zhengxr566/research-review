@@ -248,7 +248,7 @@ export default function App() {
       <div className="body">
         <div className="main-area" style={{ display: activeTab === 'main' ? 'flex' : 'none' }}>
           <Sidebar />
-          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <QuestionView focus={view.focus} /> : <TopicView topicId={view.topicId} />}</main>
+          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <QuestionView focus={view.focus} nonce={view.nonce} /> : <TopicView topicId={view.topicId} />}</main>
         </div>
         {tabs.map((id) => (
           <Reader key={id} paperId={id} active={activeTab === id} />

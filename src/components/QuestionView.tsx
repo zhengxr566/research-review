@@ -1,8 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { db, type Paper, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
 import { authorShort } from '../lib/citation';
-import { createNet, createQuestion, deleteNet, deleteQuestion, ensureNets, lastNet, linkPaper, moveToNet, netOf, questionTree, ROLE_COLOR, roleLabel, ROLES, setLastNet, unlink, updateLink, updateQuestion, wouldLoop } from '../lib/questions';
+import { createQuestion, deleteQuestion, ensureNets, linkPaper, moveToNet, netOf, promptDeleteNet, promptNewNet, promptRenameNet, questionTree, ROLE_COLOR, roleLabel, ROLES, unlink, updateLink, updateQuestion, wouldLoop } from '../lib/questions';
 import { askText, confirmDialog, useMenu, useStore } from '../store';
 import NetGraph, { type GEdge, type GNode } from './NetGraph';
 import QuestionTable from './QuestionTable';
@@ -40,18 +40,19 @@ function toMarkdown(questions: ResearchQuestion[], links: QuestionLink[], papers
   return out.join('\n');
 }
 
-export default function QuestionView({ focus }: { focus?: string }) {
+export default function QuestionView({ focus, nonce }: { focus?: string; nonce?: number }) {
   const openPaper = useStore((s) => s.openPaper);
   const setStatus = useStore((s) => s.setStatus);
   const showMenu = useMenu((s) => s.show);
   const allQuestions = useLiveQuery(() => db.questions.toArray(), []) ?? [];
   const allLinks = useLiveQuery(() => db.questionLinks.toArray(), []) ?? [];
   const nets = (useLiveQuery(() => db.questionNets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
-  const [netSel, setNetSel] = useState(lastNet);
-  const netId = nets.some((n) => n.id === netSel) ? netSel : nets[0]?.id ?? netSel;
-  const switchNet = (id: string) => (setLastNet(id), setNetSel(id), setSelected(null), setFilter(''));
+  // the current network is chosen in the sidebar (shared state)
+  const qNet = useStore((s) => s.qNet);
+  const setQNet = useStore((s) => s.setQNet);
+  const netId = nets.some((n) => n.id === qNet) ? qNet : nets[0]?.id ?? qNet;
+  const curNet = nets.find((n) => n.id === netId);
   useEffect(() => void ensureNets(), [nets.length]);
-  useEffect(() => { if (netId !== netSel) setLastNet(netId); }, [netId, netSel]);
   const questions = useMemo(() => allQuestions.filter((q) => netOf(q) === netId), [allQuestions, netId]);
   const links = useMemo(() => { const ids = new Set(questions.map((q) => q.id)); return allLinks.filter((l) => ids.has(l.questionId)); }, [allLinks, questions]);
   const [editId, setEditId] = useState<string | null>(null);
@@ -71,10 +72,18 @@ export default function QuestionView({ focus }: { focus?: string }) {
 
   useEffect(() => {
     if (!focus) return;
-    db.questions.get(focus).then((q) => q && netOf(q) !== netSel && (setLastNet(netOf(q)), setNetSel(netOf(q))));
+    db.questions.get(focus).then((q) => q && setQNet(netOf(q)));
     setSelected('q:' + focus);
     setFocusNonce(Date.now());
-  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focus, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  // another network: drop a selection that is not in it, and the filter
+  const shownNet = useRef(netId);
+  useEffect(() => {
+    if (shownNet.current === netId) return;
+    shownNet.current = netId;
+    setFilter('');
+    setSelected((sel) => (sel?.startsWith('q:') && !questions.some((q) => 'q:' + q.id === sel) ? null : sel));
+  }, [netId, questions]);
   const setModeSaved = (m: typeof mode) => (localStorage.setItem('rr.qMode', m), setMode(m));
 
   // ---- graph data ----
@@ -229,31 +238,13 @@ export default function QuestionView({ focus }: { focus?: string }) {
     </div>
   );
 
-  const addNet = async () => {
-    const name = await askText(t('新建问题网络'), '', t('例如：街路景观研究 / 博士论文第 3 章'));
-    if (name?.trim()) switchNet(await createNet(name));
-  };
-  const renameNet = async (id: string, name: string) => {
-    const v = await askText(t('重命名问题网络'), name);
-    if (v?.trim()) await db.questionNets.update(id, { name: v.trim() });
-  };
-  const netMenu = (e: React.MouseEvent, id: string, name: string) =>
+  const netMenu = (e: React.MouseEvent) =>
+    curNet &&
     showMenu(e, [
-      { label: t('重命名…'), onClick: () => renameNet(id, name) },
-      { label: t('新建问题网络…'), onClick: addNet },
+      { label: t('重命名…'), onClick: () => promptRenameNet(curNet.id, curNet.name) },
+      { label: t('新建问题网络…'), onClick: () => promptNewNet() },
       { divider: true, label: '' },
-      {
-        label: t('删除这个网络…'),
-        danger: true,
-        disabled: nets.length < 2,
-        onClick: async () => {
-          const n = allQuestions.filter((q) => netOf(q) === id).length;
-          if (await confirmDialog(t('删除问题网络'), t('删除「{name}」和其中的 {n} 个研究问题？论文本身不会被删除。', { name, n }))) {
-            await deleteNet(id);
-            switchNet(nets.find((x) => x.id !== id)!.id);
-          }
-        },
-      },
+      { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(curNet.id, curNet.name) },
     ]);
 
   const nPapers = new Set(links.map((l) => l.paperId)).size;
@@ -261,26 +252,12 @@ export default function QuestionView({ focus }: { focus?: string }) {
   return (
     <div className="qv">
       <div className="qv-main">
-        <div className="qv-nets">
-          {nets.map((n) => (
-            <div
-              key={n.id}
-              className={'qv-net' + (n.id === netId ? ' on' : '')}
-              onClick={() => switchNet(n.id)}
-              onDoubleClick={() => renameNet(n.id, n.name)}
-              onContextMenu={(e) => (e.preventDefault(), netMenu(e, n.id, n.name))}
-              title={t('双击重命名，右键更多')}
-            >
-              <Icon name="network" size={13} />
-              <span>{n.name}</span>
-              <i>{allQuestions.filter((q) => netOf(q) === n.id).length}</i>
-              {n.id === netId && <b className="qv-net-more" onClick={(e) => (e.stopPropagation(), netMenu(e, n.id, n.name))}><Icon name="chevronDown" size={12} /></b>}
-            </div>
-          ))}
-          <button className="mini qv-net-add" title={t('新建问题网络')} onClick={addNet}><Icon name="plus" size={14} /></button>
-        </div>
         <div className="toolbar">
-          <h2>{t('研究问题网络')}</h2>
+          <h2 className="qv-title" title={t('研究问题网络')}>
+            <Icon name="network" size={17} />
+            <span>{curNet?.name ?? t('研究问题网络')}</span>
+            <button className="mini" title={t('重命名、新建或删除网络')} onClick={netMenu}><Icon name="chevronDown" size={14} /></button>
+          </h2>
           <button className="primary" onClick={() => newQuestion(null)}><Icon name="plus" size={14} /> {t('新研究问题')}</button>
           <div className="seg">
             <button className={mode === 'table' ? 'on' : ''} onClick={() => setModeSaved('table')}>{t('树状表')}</button>

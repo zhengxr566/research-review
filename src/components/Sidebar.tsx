@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { db, type Collection, type Topic, type TopicFolder } from '../db';
 import {
   addPapersToCollection,
@@ -12,6 +12,7 @@ import {
   deleteTopicFolder,
   updateTopic,
 } from '../lib/actions';
+import { ensureNets, netOf, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
 import { askText, confirmDialog, useMenu, useStore, type LibraryFilter } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -34,7 +35,20 @@ export default function Sidebar() {
   const folders = useLiveQuery(() => db.topicFolders.toArray(), []) ?? [];
   const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
   const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
-  const questionCount = useLiveQuery(() => db.questions.count(), []) ?? 0;
+  const questions = useLiveQuery(() => db.questions.toArray(), []) ?? [];
+  const qLinks = useLiveQuery(() => db.questionLinks.toArray(), []) ?? [];
+  const nets = (useLiveQuery(() => db.questionNets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
+  const qNet = useStore((s) => s.qNet);
+  useEffect(() => void ensureNets(), [nets.length]);
+  const setQNet = useStore((s) => s.setQNet);
+  // which networks are unfolded (and whether the whole section is), remembered between visits
+  const [netOpen, setNetOpenState] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('rr.sideNets') || '{}'));
+  const toggleNet = (id: string) =>
+    setNetOpenState((o) => {
+      const n = { ...o, [id]: !o[id] };
+      localStorage.setItem('rr.sideNets', JSON.stringify(n));
+      return n;
+    });
   const tags = [...new Set(papers.flatMap((p) => p.tags))].sort();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -218,11 +232,6 @@ export default function Sidebar() {
           <span className="ico"><Icon name="sparkle" size={15} /></span>
           <span className="lbl">{t('推荐文献')}</span>
         </div>
-        <div className={'nav-item' + (view.kind === 'questions' ? ' active' : '')} onClick={() => setView({ kind: 'questions' })} title={t('按研究问题把论文连成网络')}>
-          <span className="ico"><Icon name="network" size={15} /></span>
-          <span className="lbl">{t('研究问题网络')}</span>
-          <span className="cnt">{questionCount || ''}</span>
-        </div>
       </div>
 
       <div className="side-section">
@@ -232,6 +241,65 @@ export default function Sidebar() {
         </div>
         {renderCollections(null, 0)}
         {!collections.length && <div className="side-empty">{t('点击 + 新建文献集')}</div>}
+      </div>
+
+      <div className="side-section">
+        <div className="side-title fold" onClick={() => toggleNet('__section')} title={t('研究问题网络')}>
+          <span className="fold-l">
+            <Icon name={netOpen.__section ? 'chevronRight' : 'chevronDown'} size={12} />
+            {t('研究问题网络')}
+          </span>
+          <button className="mini" title={t('新建问题网络')} onClick={async (e) => { e.stopPropagation(); if (await promptNewNet()) setView({ kind: 'questions' }); }}><Icon name="plus" size={14} /></button>
+        </div>
+        {!netOpen.__section &&
+          nets.map((n) => {
+            const qs = questions.filter((q) => netOf(q) === n.id);
+            const top = qs.filter((q) => !q.parentId || !qs.some((p) => p.id === q.parentId)).sort((a, b) => a.order - b.order);
+            const open = !!netOpen[n.id];
+            const active = view.kind === 'questions' && qNet === n.id;
+            return (
+              <div key={n.id}>
+                <div
+                  className={'nav-item' + (active && !(view.kind === 'questions' && view.focus) ? ' active' : '')}
+                  style={{ paddingLeft: 12 }}
+                  onClick={() => (setQNet(n.id), setView({ kind: 'questions' }))}
+                  onDoubleClick={() => toggleNet(n.id)}
+                  onContextMenu={(e) =>
+                    showMenu(e, [
+                      { label: t('重命名'), onClick: () => promptRenameNet(n.id, n.name) },
+                      { label: t('新建问题网络…'), onClick: async () => { if (await promptNewNet()) setView({ kind: 'questions' }); } },
+                      { divider: true, label: '' },
+                      { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(n.id, n.name) },
+                    ])
+                  }
+                  title={n.name}
+                >
+                  <span className="caret" onClick={(e) => (e.stopPropagation(), toggleNet(n.id))}>
+                    {top.length ? <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /> : null}
+                  </span>
+                  <span className="ico"><Icon name={open ? 'folderOpen' : 'folder'} size={15} /></span>
+                  <span className="lbl">{n.name}</span>
+                  <span className="cnt">{qs.length || ''}</span>
+                </div>
+                {open &&
+                  top.map((q) => {
+                    const np = new Set(qLinks.filter((l) => l.questionId === q.id).map((l) => l.paperId)).size;
+                    return (
+                      <div
+                        key={q.id}
+                        className={'nav-item side-q' + (view.kind === 'questions' && view.focus === q.id ? ' active' : '')}
+                        style={{ paddingLeft: 38 }}
+                        onClick={() => (setQNet(n.id), setView({ kind: 'questions', focus: q.id, nonce: Date.now() }))}
+                        title={q.text}
+                      >
+                        <span className="lbl">{q.text || t('（未命名问题）')}</span>
+                        <span className="cnt">{np || ''}</span>
+                      </div>
+                    );
+                  })}
+              </div>
+            );
+          })}
       </div>
 
       <div className={'side-section topics' + (dropTarget === 'f:root' ? ' drop' : '')} {...folderDrop(null)}>

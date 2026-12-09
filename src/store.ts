@@ -9,7 +9,7 @@ export type LibraryFilter =
   | { kind: 'collection'; id: string }
   | { kind: 'tag'; tag: string };
 
-export type MainView = { kind: 'library'; filter: LibraryFilter } | { kind: 'topic'; topicId: string } | { kind: 'recommend'; scope: string } | { kind: 'questions'; focus?: string };
+export type MainView = { kind: 'library'; filter: LibraryFilter } | { kind: 'topic'; topicId: string } | { kind: 'recommend'; scope: string } | { kind: 'questions'; focus?: string; nonce?: number };
 
 export interface JumpTarget {
   paperId: string;
@@ -31,6 +31,8 @@ interface State {
   setActiveTab: (t: 'main' | string) => void;
   setSelected: (ids: string[]) => void;
   setStatus: (s: string) => void;
+  qNet: string; // research-question network shown in the question view
+  setQNet: (id: string) => void;
 }
 
 export const useStore = create<State>((set) => ({
@@ -40,6 +42,8 @@ export const useStore = create<State>((set) => ({
   selectedPaperIds: [],
   jump: null,
   status: '',
+  qNet: localStorage.getItem('rr.qNet') || 'default',
+  setQNet: (qNet) => (localStorage.setItem('rr.qNet', qNet), set({ qNet })),
   setView: (view) => set({ view, activeTab: 'main' }),
   openPaper: (id, page, annotationId) =>
     set((s) => ({
