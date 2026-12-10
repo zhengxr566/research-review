@@ -32,8 +32,13 @@
 }
 * { box-sizing: border-box; }
 :root:lang(ja) {
-  font-family: Inter, 'Segoe UI Variable Text', 'Segoe UI', 'Yu Gothic UI', 'Meiryo UI', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
+  /* Japanese: Hiragino on Mac, Noto Sans JP (Windows 11) or BIZ UDPGothic before the thin Yu Gothic */
+  font-family: Inter, 'Segoe UI Variable Text', 'Segoe UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo UI', system-ui, sans-serif;
+  line-height: 1.6;
+  letter-spacing: .01em;
 }
+/* proportional kana spacing on titles, buttons and card headings reads tighter and cleaner */
+:root:lang(ja) :is(h1, h2, h3, button, .gb-head, .gb-frame-bar, .nav-item, .cv-dock-tabs, .gb-tag) { font-feature-settings: 'palt'; letter-spacing: .02em; }
 html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #dcd8d0; border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }

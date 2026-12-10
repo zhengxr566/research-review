@@ -534,6 +534,7 @@ export default function GridBoard({
     setSelLink(l.id);
     showMenu(e, [
       { label: t('编辑连线文字…'), onClick: () => editLabel(l) },
+      { label: t('线型'), submenu: ([[undefined, '自动（按卡片种类）'], ['solid', '实线'], ['dashed', '虚线']] as const).map(([v, n]) => ({ label: (l.dash === v ? '✓ ' : '　') + t(n), onClick: () => setLink(l.id, { dash: v }) })) },
       { label: t('箭头方向'), submenu: ARROWS.map(([v, s, n]) => ({ label: ((l.arrow ?? 'fwd') === v ? '✓ ' : '　') + s + '  ' + t(n), onClick: () => setLink(l.id, { arrow: v === 'fwd' ? undefined : v }) })) },
       { label: l.tone === 'refutes' ? t('取消「反驳 / 质疑」') : t('标为反驳 / 质疑（红线）'), onClick: () => setLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' }) },
       { divider: true, label: '' },
@@ -581,7 +582,8 @@ export default function GridBoard({
       const A = boxes.get(l.from),
         B = boxes.get(l.to);
       if (!A || !B) continue;
-      const st = styleOf(l, A.card, B.card);
+      const base = styleOf(l, A.card, B.card);
+      const st = l.dash === 'solid' ? { ...base, dash: undefined } : l.dash === 'dashed' ? { ...base, dash: base.dash ?? '7 5' } : base;
       const ay = rowY(A, l.fromRow) ?? A.y + A.h / 2;
       let by: number;
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
@@ -769,6 +771,10 @@ export default function GridBoard({
                   {s}
                 </button>
               ))}
+              <i />
+              <button className={l.dash ? 'on' : ''} title={t('切换实线 / 虚线（右键菜单可恢复自动）')} onClick={() => setLink(l.id, { dash: routes.find((x) => x.l.id === l.id)?.st.dash ? 'solid' : 'dashed' })}>
+                {routes.find((x) => x.l.id === l.id)?.st.dash ? '┄' : '━'}
+              </button>
               <i />
               <button title={t('编辑连线文字…')} onClick={() => editLabel(l)}>
                 {l.label ? t('改文字') : t('＋文字')}

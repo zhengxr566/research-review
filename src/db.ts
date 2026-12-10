@@ -166,6 +166,7 @@ export interface CardLink {
   label: string;
   tone?: 'refutes';
   arrow?: 'back' | 'both' | 'none'; // default: an arrow at the target end
+  dash?: 'solid' | 'dashed'; // default: decided by the kinds of the two cards
   bends?: Record<string, number>; // per board: where the line's middle segment was dragged to
   createdAt: number;
 }
