@@ -62,6 +62,9 @@ function loadHidden(): ColKey[] {
 }
 
 export default function LibraryView() {
+  // the details column can be collapsed to an edge tab, like the card panel (gives the list the whole width on a tablet)
+  const [detailsHidden, setDetailsHidden] = useState(() => localStorage.getItem('rr.libDetails') === '0');
+  const hideDetails = (v: boolean) => (localStorage.setItem('rr.libDetails', v ? '0' : '1'), setDetailsHidden(v));
   const view = useStore((s) => s.view);
   const filter = view.kind === 'library' ? view.filter : { kind: 'all' as const };
   const selected = useStore((s) => s.selectedPaperIds);
@@ -418,7 +421,13 @@ export default function LibraryView() {
         </div>
         <div className="lib-foot">{t('{n} 篇', { n: rows.length })} {selected.length > 1 ? '· ' + t('已选 {n} 篇（可拖到左侧文献集或主题库）', { n: selected.length }) : ''}</div>
       </div>
-      <PaperDetails paper={detailPaper} multi={selected.length > 1 ? selected.length : 0} />
+      {detailsHidden ? (
+        <div className="qv-rail lib-rail" title={t('展开右侧面板')} onClick={() => hideDetails(false)}>
+          <Icon name="chevronLeft" size={14} />
+        </div>
+      ) : (
+        <PaperDetails paper={detailPaper} multi={selected.length > 1 ? selected.length : 0} onHide={() => hideDetails(true)} />
+      )}
     </div>
   );
 }

@@ -79,7 +79,7 @@ export function TagEditor({ tags, onChange, placeholder = t('添加标签，回�
   );
 }
 
-export default function PaperDetails({ paper, multi = 0, inReader = false }: { paper?: Paper; multi?: number; inReader?: boolean }) {
+export default function PaperDetails({ paper, multi = 0, inReader = false, onHide }: { paper?: Paper; multi?: number; inReader?: boolean; onHide?: () => void }) {
   const openPaper = useStore((s) => s.openPaper);
   const setStatus = useStore((s) => s.setStatus);
   const collections = useLiveQuery(() => db.collections.toArray(), []) ?? [];
@@ -92,7 +92,8 @@ export default function PaperDetails({ paper, multi = 0, inReader = false }: { p
   if (!paper)
     return (
       <aside className="details">
-        <PanelResizer storageKey="rr.w.details" edge="left" min={260} max={720} />
+        <PanelResizer storageKey="rr.w.details" edge="left" min={220} max={720} />
+        {onHide && <button className="mini details-hide" title={t('收起右侧面板')} onClick={onHide}>✕</button>}
         <div className="details-empty">{multi ? t('已选择 {n} 篇文献', { n: multi }) : t('选择一篇文献查看详情')}</div>
       </aside>
     );
@@ -113,7 +114,8 @@ export default function PaperDetails({ paper, multi = 0, inReader = false }: { p
 
   return (
     <aside className={'details' + (inReader ? ' in-reader' : '')}>
-      {!inReader && <PanelResizer storageKey="rr.w.details" edge="left" min={260} max={720} />}
+      {!inReader && <PanelResizer storageKey="rr.w.details" edge="left" min={220} max={720} />}
+      {onHide && <button className="mini details-hide" title={t('收起右侧面板')} onClick={onHide}>✕</button>}
       <div className="seg">
         <button className={tab === 'info' ? 'on' : ''} onClick={() => setTab('info')}>{t('详情')}</button>
         <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>{t('笔记')}</button>

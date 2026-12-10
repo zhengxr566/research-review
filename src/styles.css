@@ -901,3 +901,13 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 /* white base everywhere: panels are separated by hairlines, not by tinted backgrounds */
 .sidebar, .side-wrap.drawer, .qv-panel, .cv-dock, .topbar, .details, .library, .lib-main { background: #fff; }
 .gb { background-color: #fff; background-image: radial-gradient(circle, #e3e0da 1px, transparent 1.3px); }
+
+/* paper details: collapse button and edge tab */
+.library { position: relative; }
+.details { position: relative; }
+.details-hide { position: absolute; top: 10px; right: 10px; z-index: 3; }
+.details > .seg { margin-right: 44px; }
+/* tablets (iPad portrait and small laptops): right panels never take more than ~40% of the width */
+@media (max-width: 1100px) and (min-width: 561px) {
+  .library > .details, .qv > .cv-dock.pinned, .qv > .qv-panel { max-width: 38%; min-width: 220px; }
+}
