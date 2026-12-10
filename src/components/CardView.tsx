@@ -56,17 +56,18 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   const [selected, setSelected] = useState<string | null>(focus ?? null);
   const [focusNonce, setFocusNonce] = useState(0);
   // network view: a dock on the right with the card library and the card details in the same place
-  const [dockOpen, setDockOpenState] = useState(() => localStorage.getItem('rr.dockOpen') === '1');
+  const [dockOpen, setDockOpenState] = useState(() => localStorage.getItem('rr.dockOpen') !== '0'); // open unless the user collapsed it
   const setDockOpen = (v: boolean) => (localStorage.setItem('rr.dockOpen', v ? '1' : '0'), setDockOpenState(v));
-  const [pinned, setPinnedState] = useState(() => localStorage.getItem('rr.dockPin') === '1');
-  const setPinned = (v: boolean) => (localStorage.setItem('rr.dockPin', v ? '1' : '0'), setPinnedState(v));
+  // like the paper details: the panel sits beside the board and takes its own width (on phones it becomes a drawer)
+  const pinned = true;
   const [tab, setTab] = useState<'lib' | 'detail'>(() => (localStorage.getItem('rr.dockTab') === 'lib' ? 'lib' : 'detail'));
   const showTab = (v: 'lib' | 'detail') => (localStorage.setItem('rr.dockTab', v), setTab(v), setDockOpen(true));
-  /** a card picked on the board shows its details; leaving it closes an unpinned dock */
+  /** a card picked on the board shows its details; a collapsed panel stays collapsed so the board does not jump (on phones it opens as a drawer) */
   const pickOnBoard = (id: string | null) => {
     setSelected(id);
-    if (id) showTab('detail');
-    else if (!pinned && tab === 'detail') setDockOpen(false);
+    const phone = matchMedia('(max-width: 700px)').matches;
+    if (id && (dockOpen || phone)) showTab('detail');
+    else if (!id && phone) setDockOpenState(false); // tapping the board closes the drawer
   };
   const [panelHidden, setPanelHiddenState] = useState(() => localStorage.getItem('rr.qPanelHidden') === '1');
   const setPanelHidden = (v: boolean) => (localStorage.setItem('rr.qPanelHidden', v ? '1' : '0'), setPanelHiddenState(v));
@@ -177,7 +178,6 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
               <button className={tab === 'lib' ? 'on' : ''} onClick={() => showTab('lib')}>{t('卡片库')}</button>
               <button className={tab === 'detail' ? 'on' : ''} onClick={() => showTab('detail')}>{t('卡片详情')}</button>
               <div className="spacer" />
-              <button className={'mini' + (pinned ? ' on' : '')} title={pinned ? t('取消固定（浮在白板上，点空白处收起）') : t('固定在右侧')} onClick={() => setPinned(!pinned)}>📌</button>
               <button className="mini" title={t('关闭')} onClick={() => setDockOpen(false)}>✕</button>
             </div>
             {tab === 'lib' ? (

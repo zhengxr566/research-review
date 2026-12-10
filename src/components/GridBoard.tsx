@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { db, type Card, type CardKind, type CardLink, type Paper } from '../db';
-import { addFrame, addRow, cardW, createCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addFrame, addRow, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
@@ -45,7 +45,7 @@ const HELP = () => [
   t('拖卡片右侧圆点：连线'),
   t('Shift+拖动：框选注释'),
   t('方向键：移动选中卡片（Shift 一次 5 格）'),
-  t('Delete：删除选中连线 / 从白板移除卡片'),
+  t('Delete：删除选中的连线、注释框或注释卡片；其他卡片从白板移除'),
   t('Ctrl+Z：撤销　F：显示全部　0：100%　+ / -：缩放'),
 ];
 
@@ -103,6 +103,7 @@ export default function GridBoard({
   const [marquee, setMarquee] = useState<{ a: Pt; b: Pt } | null>(null);
   const [boxMode, setBoxMode] = useState(false);
   const [editFrame, setEditFrame] = useState<string | null>(null);
+  const [selFrame, setSelFrame] = useState<string | null>(null);
 
   // ---- frames: boxes drawn around some cards, with a note; moving one moves the cards inside ----
   const frames = useMemo(() => (placed ?? []).filter((b) => b.ref.startsWith('f:')).map((b) => (frameDrag?.id === b.id ? { ...b, x: b.x + frameDrag.dx, y: b.y + frameDrag.dy } : sizeDrag?.id === b.id ? { ...b, w: sizeDrag.w, h: sizeDrag.h } : b)), [placed, frameDrag, sizeDrag]);
@@ -149,7 +150,7 @@ export default function GridBoard({
   const bendDown = (e: React.PointerEvent, l: CardLink, vertical: boolean) => {
     e.stopPropagation();
     if (e.button !== 0) return;
-    setSelLink(l.id);
+    setSelLink(l.id), setSelFrame(null);
     onSelect(null);
     let v: number | undefined;
     track(
@@ -186,8 +187,10 @@ export default function GridBoard({
     );
   };
   const frameDown = (e: React.PointerEvent, id: string) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('input')) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest('input, button')) return;
     e.stopPropagation();
+    wrapRef.current?.focus({ preventScroll: true });
+    setSelFrame(id), setSelLink(null), onSelect(null);
     const k = viewRef.current.k;
     let d = { dx: 0, dy: 0 };
     track(
@@ -216,16 +219,21 @@ export default function GridBoard({
     showMenu(e, [
       { label: t('编辑注释'), onClick: () => setEditFrame(id) },
       { divider: true, label: '' },
-      { label: t('删除注释框（卡片保留）'), danger: true, onClick: async () => (await remember('boardCards', [id]), db.boardCards.delete(id)) },
+      { label: t('删除注释框（卡片保留）'), danger: true, onClick: () => dropFrame(id) },
     ]);
   };
   const renderFrame = (f: { id: string; x: number; y: number; w?: number; h?: number; text?: string }) => (
-    <div key={f.id} className="gb-frame" style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+    <div key={f.id} className={'gb-frame' + (selFrame === f.id ? ' sel' : '')} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
       <div className="gb-frame-bar" onPointerDown={(e) => frameDown(e, f.id)} onDoubleClick={(e) => (e.stopPropagation(), setEditFrame(f.id))} onContextMenu={(e) => frameMenu(e, f.id)} title={t('拖动移动整组；双击编辑注释；右键删除')}>
         {editFrame === f.id ? (
           <InlineEdit value={f.text ?? ''} placeholder={t('写一句注释…')} onDone={(v) => (setEditFrame(null), v !== null && db.boardCards.update(f.id, { text: v.trim() }))} />
         ) : (
           <span>{f.text || <i className="gb-ph">{t('双击写注释')}</i>}</span>
+        )}
+        {selFrame === f.id && editFrame !== f.id && (
+          <button className="gb-frame-del" title={t('删除注释框（卡片保留）') + ' (Delete)'} onPointerDown={(e) => e.stopPropagation()} onClick={() => dropFrame(f.id)}>
+            ✕
+          </button>
         )}
       </div>
       <span className="gb-frame-size" onPointerDown={(e) => sizeDown(e, { id: f.id, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }, f.id)} />
@@ -246,6 +254,15 @@ export default function GridBoard({
     if (!fn) return st.setStatus(t('没有可撤销的操作')), setTimeout(() => st.setStatus(''), 1500);
     await fn();
     st.setStatus(t('已撤销')), setTimeout(() => st.setStatus(''), 1500);
+  };
+  const dropFrame = async (id: string) => (await remember('boardCards', [id]), setSelFrame(null), db.boardCards.delete(id));
+  // note cards belong to the board they annotate: Delete removes them for good (undoable)
+  const dropNote = async (id: string) => {
+    const [card, ls, bs] = await Promise.all([db.cards.get(id), db.cardLinks.filter((l) => l.from === id || l.to === id).toArray(), db.boardCards.filter((b) => b.ref === 'c:' + id).toArray()]);
+    if (!card) return;
+    await deleteCard(id);
+    onSelect(null);
+    undoStack.current.push(() => db.transaction('rw', db.cards, db.cardLinks, db.boardCards, async () => (await db.cards.put(card), await db.cardLinks.bulkPut(ls), await db.boardCards.bulkPut(bs))));
   };
   const dropLink = async (id: string) => (await remember('cardLinks', [id]), deleteLink(id));
   const setLink = async (id: string, ch: Partial<CardLink>) => (await remember('cardLinks', [id]), updateLink(id, ch));
@@ -396,7 +413,7 @@ export default function GridBoard({
     track(
       e,
       (ev) => setView((v) => ({ ...v, x: v0.x + ev.clientX - e.clientX, y: v0.y + ev.clientY - e.clientY })),
-      (_ev, moved) => !moved && (onSelect(null), setSelLink(null)),
+      (_ev, moved) => !moved && (onSelect(null), setSelLink(null), setSelFrame(null)),
     );
   };
 
@@ -427,7 +444,7 @@ export default function GridBoard({
     e.stopPropagation();
     wrapRef.current?.focus({ preventScroll: true });
     if (selected !== b.id) onSelect(b.id);
-    setSelLink(null);
+    setSelLink(null), setSelFrame(null);
     const k = viewRef.current.k;
     let last = { x: b.x, y: b.y };
     track(
@@ -495,7 +512,7 @@ export default function GridBoard({
       { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },
       ...(c.paperId && paperMap.get(c.paperId)?.hasFile ? [{ label: t('阅读 PDF'), onClick: () => onOpenPdf(c.paperId!) }] : []),
       { divider: true, label: '' },
-      { label: t('从这个网络移除（卡片保留在数据集）'), onClick: () => (unplace(c.id), onSelect(null)) },
+      c.kind === 'note' ? { label: t('删除注释卡片'), danger: true, onClick: () => dropNote(c.id) } : { label: t('从这个网络移除（卡片保留在数据集）'), onClick: () => (unplace(c.id), onSelect(null)) },
     ];
     showMenu(e, items);
   };
@@ -546,9 +563,10 @@ export default function GridBoard({
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (selLink) (dropLink(selLink), setSelLink(null));
-      else if (selected && boxes.has(selected)) (unplace(selected), onSelect(null));
-    } else if (e.key === 'Escape') (onSelect(null), setSelLink(null));
+      if (selFrame) dropFrame(selFrame);
+      else if (selLink) (dropLink(selLink), setSelLink(null));
+      else if (selected && boxes.has(selected)) boxes.get(selected)!.card.kind === 'note' ? dropNote(selected) : (unplace(selected), onSelect(null));
+    } else if (e.key === 'Escape') (onSelect(null), setSelLink(null), setSelFrame(null));
     else if (e.key === 'Enter' && selected && boxes.has(selected)) (e.preventDefault(), setEditing({ card: selected }));
   };
 

@@ -870,3 +870,10 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 .gb { touch-action: none; }
 .panel-resize { touch-action: none; }
 .dock-rail { top: 50%; }
+/* selected annotation frame / note card: clear highlight */
+.gb-frame.sel { border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, rgba(240,237,231,.5)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.gb-frame.sel .gb-frame-bar { color: var(--accent); }
+.gb-frame-del { margin-left: auto; flex-shrink: 0; border: 0; background: #fff; color: #7a756c; width: 20px; height: 20px; border-radius: 5px; font-size: 11px; cursor: pointer;
+  box-shadow: 0 0 0 1px #e2ded6; }
+.gb-frame-del:hover { color: #b5483f; box-shadow: 0 0 0 1px #e3c3bf; }
+.gb-note.sel { border-color: #c9a560; box-shadow: 0 0 0 2px rgba(178,138,76,.45), 0 8px 22px rgba(120,95,40,.14); }
