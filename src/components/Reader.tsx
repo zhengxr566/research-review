@@ -15,7 +15,8 @@ async function askNote(title: string, value = '') {
 }
 import AddToTopic from './AddToTopic';
 import PaperDetails from './PaperDetails';
-import PaperQuestions, { type QuestionDraft } from './PaperQuestions';
+import PaperCards, { type CardDraft } from './PaperCards';
+import { sourceIdFor } from '../lib/cards';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -214,8 +215,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const [flashId, setFlashId] = useState<string>();
   // left column: library tree or PDF outline; right column: annotations or details. Both remembered.
   const [left, setLeftState] = useState<'library' | 'outline' | null>(() => (localStorage.getItem('rr.readerLeft') ?? 'library') as never || null);
-  const [qDraft, setQDraft] = useState<QuestionDraft | null>(null);
-  const qLinkCount = useLiveQuery(() => db.questionLinks.where('paperId').equals(paperId).count(), [paperId]) ?? 0;
+  const [qDraft, setQDraft] = useState<CardDraft | null>(null);
+  const qLinkCount = useLiveQuery(() => db.cardLinks.where('from').equals(sourceIdFor(paperId)).count(), [paperId]) ?? 0;
   const [right, setRightState] = useState<'annotations' | 'details' | 'questions' | null>(() => (localStorage.getItem('rr.readerRight') ?? 'annotations') as never || null);
   const setLeft = (v: typeof left) => (localStorage.setItem('rr.readerLeft', v ?? ''), setLeftState(v));
   const setRight = (v: typeof right) => (localStorage.setItem('rr.readerRight', v ?? ''), setRightState(v));
@@ -480,15 +481,15 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   <Icon name="layers" size={14} /> {t('加入主题库')}
                 </button>
                 <button
-                  title={t('把选中的句子作为这篇论文对某个研究问题的结论')}
+                  title={t('把选中的句子作为一条放进卡片，并从这篇论文的来源卡片连过去')}
                   onClick={() => {
-                    setQDraft({ finding: sel.text, page: sel.page, nonce: Date.now() });
+                    setQDraft({ excerpt: sel.text, page: sel.page, nonce: Date.now() });
                     setRight('questions');
                     setSel(null);
                     window.getSelection()?.removeAllRanges();
                   }}
                 >
-                  <Icon name="network" size={14} /> {t('研究问题')}
+                  <Icon name="network" size={14} /> {t('加入卡片')}
                 </button>
                 <button onClick={() => (navigator.clipboard.writeText(sel.text), setSel(null))}>{t('复制')}</button>
               </div>
@@ -530,7 +531,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
               <PanelResizer storageKey="rr.w.readerRight" edge="left" min={260} max={720} />
               <div className="seg side-tabs">
                 <button className={right === 'annotations' ? 'on' : ''} onClick={() => setRight('annotations')}>{t('批注')} {annotations.length}</button>
-                <button className={right === 'questions' ? 'on' : ''} onClick={() => setRight('questions')}>{t('问题')} {qLinkCount || ''}</button>
+                <button className={right === 'questions' ? 'on' : ''} onClick={() => setRight('questions')}>{t('卡片')} {qLinkCount || ''}</button>
                 <button className={right === 'details' ? 'on' : ''} onClick={() => setRight('details')}>{t('详情')}</button>
               </div>
           {right === 'annotations' && (
@@ -557,7 +558,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
             </div>
           )}
           {right === 'details' && paper && <PaperDetails paper={paper} inReader />}
-          {right === 'questions' && <div className="pq-scroll"><PaperQuestions paperId={paperId} draft={qDraft} onJump={(pg) => scrollToPage(pg, 0)} /></div>}
+          {right === 'questions' && <div className="pq-scroll"><PaperCards paperId={paperId} draft={qDraft} onJump={(pg) => scrollToPage(pg, 0)} /></div>}
             </aside>
           )}
         </div>

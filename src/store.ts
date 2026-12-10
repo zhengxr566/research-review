@@ -9,7 +9,7 @@ export type LibraryFilter =
   | { kind: 'collection'; id: string }
   | { kind: 'tag'; tag: string };
 
-export type MainView = { kind: 'library'; filter: LibraryFilter } | { kind: 'topic'; topicId: string } | { kind: 'recommend'; scope: string } | { kind: 'questions'; focus?: string; nonce?: number };
+export type MainView = { kind: 'library'; filter: LibraryFilter } | { kind: 'topic'; topicId: string } | { kind: 'recommend'; scope: string } | { kind: 'questions'; focus?: string; nonce?: number; dataset?: boolean };
 
 export interface JumpTarget {
   paperId: string;

@@ -1,8 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, libraryFolder } from '../lib/storage';
 import { useMemo, useRef, useState } from 'react';
-import { db, type Paper, type QuestionRole } from '../db';
-import { createQuestion, linkPaper, questionTree, roleLabel, ROLES } from '../lib/questions';
+import { db, type Paper } from '../db';
+import { attachPaper, createCard, freeSpot, kindLabel, placeCard } from '../lib/cards';
 import {
   addManualPaper,
   addPapersToCollection,
@@ -221,27 +221,31 @@ export default function LibraryView() {
         submenu: topics.length ? topics.map((t) => ({ label: t.name, onClick: () => addPapersToTopic(t.id, ids) })) : [{ label: t('（暂无主题库）'), disabled: true }],
       },
       {
-        label: t('加入研究问题…'),
+        label: t('加入卡片…'),
         onClick: async () => {
-          const qs = await db.questions.toArray();
-          const tree = questionTree(qs);
+          const targets = (await db.cards.toArray()).filter((c) => c.kind !== 'source').sort((x, y) => y.updatedAt - x.updatedAt);
           const r = await askForm(
-            ids.length > 1 ? t('把 {n} 篇论文加入研究问题', { n: ids.length }) : t('加入研究问题'),
+            ids.length > 1 ? t('把 {n} 篇论文连到卡片', { n: ids.length }) : t('加入卡片'),
             [
-              { key: 'q', label: t('研究问题'), type: 'select', value: tree[0]?.q.id ?? '__new__', options: [...tree.map(({ q, depth }) => ({ value: q.id, label: '　'.repeat(depth) + q.text })), { value: '__new__', label: t('＋ 新的研究问题（在下面填写）') }] },
-              { key: 'text', label: t('新问题（选了「新的研究问题」时填写）'), placeholder: t('例如：街路景观的连续性如何定量评价？') },
-              { key: 'role', label: t('论文的角色'), type: 'select', value: 'supports', options: ROLES.map((x) => ({ value: x, label: roleLabel(x) })) },
+              { key: 'c', label: t('卡片'), type: 'select', value: targets[0]?.id ?? '__new__', options: [...targets.map((c) => ({ value: c.id, label: `[${kindLabel(c.kind)}] ${c.title || t('（无标题）')}` })), { value: '__new__', label: t('＋ 新的理解卡片（在下面填写）') }] },
+              { key: 'text', label: t('新卡片标题（选了「新的理解卡片」时填写）'), placeholder: t('卡片标题，例如：街路景观的连续性') },
             ],
             t('添加'),
           );
           if (!r) return;
-          let qid = r.q;
-          if (qid === '__new__') {
+          let cid = r.c;
+          if (cid === '__new__') {
             if (!r.text?.trim()) return;
-            qid = await createQuestion(r.text);
+            cid = await createCard('concept', r.text.trim());
+            const net = useStore.getState().qNet;
+            const s = await freeSpot(net, 'concept');
+            await placeCard(net, cid, s.x, s.y);
           }
-          for (const id of ids) await linkPaper(qid, id, r.role as QuestionRole);
-          setStatus(t('已加入研究问题'));
+          for (const id of ids) {
+            const p = await db.papers.get(id);
+            if (p) await attachPaper(p, cid);
+          }
+          setStatus(t('已连到卡片'));
           setTimeout(() => setStatus(''), 2000);
         },
       },

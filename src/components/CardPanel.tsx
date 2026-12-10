@@ -1,0 +1,160 @@
+import { useEffect, useState } from 'react';
+import type { Card, CardLink, Paper } from '../db';
+import { addRow, deleteCard, deleteLink, deleteRow, KINDS, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
+import { confirmDialog } from '../store';
+import Icon from './Icon';
+import { t } from '../i18n';
+
+function Field({ value, onSave, rows = 1, placeholder, className }: { value: string; onSave: (v: string) => void; rows?: number; placeholder?: string; className?: string }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return <textarea className={className} rows={rows} value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={() => v !== value && onSave(v)} />;
+}
+
+/** details of one card, in the right-hand panel */
+export default function CardPanel({
+  card,
+  cards,
+  links,
+  paperMap,
+  onBoard,
+  boards,
+  onSelect,
+  onOpenPdf,
+  onPlace,
+  onRemoveFromBoard,
+}: {
+  card: Card;
+  cards: Map<string, Card>;
+  links: CardLink[];
+  paperMap: Map<string, Paper>;
+  onBoard: boolean | null;
+  boards: string[];
+  onSelect: (id: string | null) => void;
+  onOpenPdf: (paperId: string, page?: number) => void;
+  onPlace: () => void;
+  onRemoveFromBoard: () => void;
+}) {
+  const [paperQuery, setPaperQuery] = useState('');
+  const [target, setTarget] = useState('');
+  const c = card;
+  const p = c.paperId ? paperMap.get(c.paperId) : undefined;
+  const inc = links.filter((l) => l.to === c.id && cards.has(l.from));
+  const outg = links.filter((l) => l.from === c.id && cards.has(l.to));
+  const name = (id: string) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? 'concept');
+  const rowText = (cardId: string, rowId?: string) => (rowId ? cards.get(cardId)?.rows.find((r) => r.id === rowId)?.text : undefined);
+  const hits = paperQuery.trim()
+    ? [...paperMap.values()].filter((x) => (x.title + ' ' + x.authors.join(' ') + ' ' + (x.year ?? '')).toLowerCase().includes(paperQuery.trim().toLowerCase())).slice(0, 8)
+    : [];
+  const others = [...cards.values()].filter((x) => x.id !== c.id).sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.title.localeCompare(b.title));
+
+  const linkRow = (l: CardLink, dir: 'in' | 'out') => {
+    const other = dir === 'in' ? l.from : l.to;
+    const here = rowText(c.id, dir === 'in' ? l.toRow : l.fromRow);
+    return (
+      <div key={l.id} className={'cp-link ' + (cards.get(other)?.kind ?? '') + (l.tone === 'refutes' ? ' refutes' : '')}>
+        <span className="cp-link-name" onClick={() => onSelect(other)}>{dir === 'in' ? '← ' : '→ '}{name(other)}</span>
+        {here && <span className="muted small">{t('（本卡：{r}）', { r: here.slice(0, 24) })}</span>}
+        {l.label && <span className="cp-link-label">{l.label}</span>}
+        <div className="spacer" />
+        <button className="mini" title={l.tone === 'refutes' ? t('取消「反驳 / 质疑」') : t('标为反驳 / 质疑（红线）')} onClick={() => updateLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' })}>{l.tone === 'refutes' ? '✕' : '±'}</button>
+        <button className="mini" title={t('删除连线')} onClick={() => deleteLink(l.id)}><Icon name="x" size={12} /></button>
+      </div>
+    );
+  };
+
+  return (
+    <div className="qv-panel-body cp">
+      <div className="seg cp-kinds">
+        {KINDS.map((k) => <button key={k} className={c.kind === k ? 'on' : ''} onClick={() => updateCard(c.id, { kind: k })}>{kindLabel(k)}</button>)}
+      </div>
+      <Field key={'t' + c.id} className="cp-title" value={c.title} placeholder={t('标题')} onSave={(v) => updateCard(c.id, { title: v.trim() })} />
+
+      {c.kind === 'source' && (
+        <div className="field">
+          <span>{t('对应文献')}</span>
+          {c.paperId ? (
+            <div className="cp-paper">
+              {p ? <><b>{paperLabel(p)}</b> {p.title}</> : <span className="muted">{t('（文献已删除）')}</span>}
+              <div className="row gap" style={{ marginTop: 4 }}>
+                {p?.hasFile && <button className="primary" onClick={() => onOpenPdf(p.id)}>{t('阅读 PDF')}</button>}
+                <button onClick={() => updateCard(c.id, { paperId: undefined })}>{t('解除关联')}</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="search-box"><Icon name="search" size={14} /><input className="search" value={paperQuery} placeholder={t('关联文献库中的论文：搜索标题、作者…')} onChange={(e) => setPaperQuery(e.target.value)} /></div>
+              {hits.map((x) => (
+                <div key={x.id} className="qv-match" onClick={() => (updateCard(c.id, { paperId: x.id, title: c.title || paperLabel(x) }), setPaperQuery(''))}>
+                  <Icon name="plus" size={12} /> <b>{paperLabel(x)}</b> {x.title}
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      {c.kind !== 'output' && (
+        <div className="field">
+          <span>{t('条目')} {c.rows.length || ''}</span>
+          {c.rows.map((r, i) => (
+            <div key={r.id} className="cp-row">
+              <Field className="cp-rowtext" value={r.text} rows={2} placeholder={t('一个要点、摘录或结论')} onSave={(v) => (v.trim() ? updateRow(c.id, r.id, v.trim()) : deleteRow(c.id, r.id))} />
+              <div className="cp-row-tools">
+                {r.page && (() => {
+                  const src = c.kind === 'source' ? c : inc.filter((l) => l.toRow === r.id).map((l) => cards.get(l.from)).find((x) => x?.paperId);
+                  return src?.paperId ? <button className="link-btn small" onClick={() => onOpenPdf(src.paperId!, r.page)}>p.{r.page}</button> : <span className="muted small">p.{r.page}</span>;
+                })()}
+                <button className="mini" disabled={i === 0} onClick={() => moveRow(c.id, r.id, -1)}>↑</button>
+                <button className="mini" disabled={i === c.rows.length - 1} onClick={() => moveRow(c.id, r.id, 1)}>↓</button>
+                <button className="mini" title={t('删除条目')} onClick={() => deleteRow(c.id, r.id)}><Icon name="x" size={12} /></button>
+              </div>
+            </div>
+          ))}
+          <button className="pq-add" onClick={() => addRow(c.id)}><Icon name="plus" size={13} /> {t('添加条目')}</button>
+        </div>
+      )}
+
+      <label className="field">
+        <span>{t('笔记')}</span>
+        <Field key={'n' + c.id} value={c.note} rows={4} placeholder={t('对这张卡片的理解、疑问…')} onSave={(v) => updateCard(c.id, { note: v })} />
+      </label>
+
+      <div className="field">
+        <span>{t('连线')}</span>
+        {inc.map((l) => linkRow(l, 'in'))}
+        {outg.map((l) => linkRow(l, 'out'))}
+        <select value={target} onChange={async (e) => { if (e.target.value) await linkCards(c.id, e.target.value); setTarget(''); }}>
+          <option value="">{t('＋ 连到另一张卡片…')}</option>
+          {KINDS.map((k) => (
+            <optgroup key={k} label={kindLabel(k)}>
+              {others.filter((x) => x.kind === k).map((x) => <option key={x.id} value={x.id}>{x.title || t('（无标题）')}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
+        <span>{t('所在网络')}</span>
+        <div className="muted small">{boards.length ? boards.join('、') : t('还没有放到任何白板上')}</div>
+        {onBoard !== null && (
+          <div className="row gap" style={{ marginTop: 4 }}>
+            {onBoard ? <button onClick={onRemoveFromBoard}>{t('从当前白板移除')}</button> : <button className="primary" onClick={onPlace}>{t('放到当前白板')}</button>}
+          </div>
+        )}
+      </div>
+
+      <div className="row gap" style={{ marginTop: 10 }}>
+        <div className="spacer" />
+        <button
+          className="danger"
+          onClick={async () => {
+            if (await confirmDialog(t('删除卡片'), t('删除「{name}」？它会从所有白板和数据集中删除，连线也一起删除。', { name: c.title || kindLabel(c.kind) }))) (await deleteCard(c.id), onSelect(null));
+          }}
+        >
+          {t('删除卡片')}
+        </button>
+      </div>
+    </div>
+  );
+}

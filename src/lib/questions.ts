@@ -36,7 +36,7 @@ export const setLastNet = (id: string) => localStorage.setItem('rr.qNet', id);
 
 /** make sure at least one network exists */
 export async function ensureNets() {
-  if ((await db.questionNets.count()) === 0) await db.questionNets.put({ id: DEFAULT_NET, name: t('我的研究问题'), order: 0, createdAt: Date.now() });
+  if ((await db.questionNets.count()) === 0) await db.questionNets.put({ id: DEFAULT_NET, name: t('我的卡片网络'), order: 0, createdAt: Date.now() });
 }
 
 export async function createNet(name: string) {
@@ -45,14 +45,11 @@ export async function createNet(name: string) {
   return id;
 }
 
-/** delete a network with all its questions and their paper links (papers stay in the library) */
+/** delete a network (a whiteboard); its cards stay in the card dataset */
 export async function deleteNet(id: string) {
-  await db.transaction('rw', [db.questions, db.questionLinks, db.questionNets, db.boardCards, db.boardEdges], async () => {
-    const qs = (await db.questions.toArray()).filter((q) => netOf(q) === id).map((q) => q.id);
+  await db.transaction('rw', [db.questionNets, db.boardCards, db.boardEdges], async () => {
     await db.boardCards.where('netId').equals(id).delete();
     await db.boardEdges.where('netId').equals(id).delete();
-    await db.questionLinks.where('questionId').anyOf(qs).delete();
-    await db.questions.bulkDelete(qs);
     await db.questionNets.delete(id);
   });
 }
@@ -69,7 +66,7 @@ export async function moveToNet(id: string, networkId: string) {
 
 /** ask for a name and create a network; it becomes the current one */
 export async function promptNewNet() {
-  const name = await askText(t('新建问题网络'), '', t('例如：街路景观研究 / 博士论文第 3 章'));
+  const name = await askText(t('新建卡片网络'), '', t('例如：街路景观研究 / 博士论文第 3 章'));
   if (!name?.trim()) return null;
   const id = await createNet(name);
   useStore.getState().setQNet(id);
@@ -77,7 +74,7 @@ export async function promptNewNet() {
 }
 
 export async function promptRenameNet(id: string, name: string) {
-  const v = await askText(t('重命名问题网络'), name);
+  const v = await askText(t('重命名卡片网络'), name);
   if (v?.trim()) await db.questionNets.update(id, { name: v.trim() });
 }
 
@@ -85,8 +82,7 @@ export async function promptRenameNet(id: string, name: string) {
 export async function promptDeleteNet(id: string, name: string) {
   const nets = (await db.questionNets.toArray()).sort((a, b) => a.order - b.order);
   if (nets.length < 2) return;
-  const n = (await db.questions.toArray()).filter((q) => netOf(q) === id).length;
-  if (!(await confirmDialog(t('删除问题网络'), t('删除「{name}」和其中的 {n} 个研究问题？论文本身不会被删除。', { name, n })))) return;
+  if (!(await confirmDialog(t('删除卡片网络'), t('删除网络「{name}」？其中的卡片仍保留在卡片数据集里。', { name })))) return;
   await deleteNet(id);
   const st = useStore.getState();
   if (st.qNet === id) st.setQNet(nets.find((x) => x.id !== id)!.id);

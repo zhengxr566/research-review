@@ -1,0 +1,192 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useMemo, useState } from 'react';
+import { db, type CardKind } from '../db';
+import { boardMarkdown, createCard, freeSpot, KINDS, kindLabel, placeCard, removeFromBoard } from '../lib/cards';
+import { ensureNets, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
+import { useMenu, useStore } from '../store';
+import GridBoard from './GridBoard';
+import CardTable from './CardTable';
+import CardPanel from './CardPanel';
+import PanelResizer from './PanelResizer';
+import Icon from './Icon';
+import { t } from '../i18n';
+
+type Mode = 'table' | 'split' | 'board';
+
+/** Card networks: the card dataset (table) and a whiteboard of the current network, side by side */
+export default function CardView({ focus, nonce, dataset }: { focus?: string; nonce?: number; dataset?: boolean }) {
+  const openPaper = useStore((s) => s.openPaper);
+  const setStatus = useStore((s) => s.setStatus);
+  const showMenu = useMenu((s) => s.show);
+  const allCards = useLiveQuery(() => db.cards.toArray(), []) ?? [];
+  const links = useLiveQuery(() => db.cardLinks.toArray(), []) ?? [];
+  const placedAll = useLiveQuery(() => db.boardCards.toArray(), []) ?? [];
+  const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
+  const nets = (useLiveQuery(() => db.questionNets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
+  const qNet = useStore((s) => s.qNet);
+  const netId = nets.some((n) => n.id === qNet) ? qNet : nets[0]?.id ?? qNet;
+  const curNet = nets.find((n) => n.id === netId);
+  useEffect(() => void ensureNets(), [nets.length]);
+
+  const cards = useMemo(() => new Map(allCards.map((c) => [c.id, c])), [allCards]);
+  const paperMap = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers]);
+  const onBoard = useMemo(() => new Set(placedAll.filter((b) => b.netId === netId && b.ref.startsWith('c:')).map((b) => b.ref.slice(2))), [placedAll, netId]);
+  const boardNames = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const b of placedAll) {
+      if (!b.ref.startsWith('c:')) continue;
+      const n = nets.find((x) => x.id === b.netId)?.name;
+      if (n) m.set(b.ref.slice(2), [...(m.get(b.ref.slice(2)) ?? []), n]);
+    }
+    return m;
+  }, [placedAll, nets]);
+
+  const [modeState, setModeState] = useState<Mode>(() => (['table', 'split', 'board'].includes(localStorage.getItem('rr.cMode') ?? '') ? (localStorage.getItem('rr.cMode') as Mode) : 'split'));
+  const mode: Mode = dataset ? 'table' : modeState;
+  const setMode = (m: Mode) => (localStorage.setItem('rr.cMode', m), setModeState(m));
+  const [scopeAll, setScopeAll] = useState(() => localStorage.getItem('rr.cScope') === 'all');
+  const showAll = dataset || scopeAll;
+  const [kindFilter, setKindFilter] = useState<CardKind | ''>('');
+  const [filter, setFilter] = useState('');
+  const [selected, setSelected] = useState<string | null>(focus ?? null);
+  const [focusNonce, setFocusNonce] = useState(0);
+  const [panelHidden, setPanelHiddenState] = useState(() => localStorage.getItem('rr.qPanelHidden') === '1');
+  const setPanelHidden = (v: boolean) => (localStorage.setItem('rr.qPanelHidden', v ? '1' : '0'), setPanelHiddenState(v));
+
+  useEffect(() => {
+    if (!focus) return;
+    setSelected(focus);
+    setFocusNonce(Date.now());
+  }, [focus, nonce]);
+
+  // table rows: this board's cards (in board order) or the whole dataset
+  const yOf = useMemo(() => new Map(placedAll.filter((b) => b.netId === netId).map((b) => [b.ref.slice(2), b.y])), [placedAll, netId]);
+  const f = filter.trim().toLowerCase();
+  const rows = allCards
+    .filter((c) => (showAll || onBoard.has(c.id)) && (!kindFilter || c.kind === kindFilter))
+    .filter((c) => !f || (c.title + ' ' + c.note + ' ' + c.rows.map((r) => r.text).join(' ') + ' ' + (c.paperId ? paperMap.get(c.paperId)?.title ?? '' : '')).toLowerCase().includes(f))
+    .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (showAll ? b.updatedAt - a.updatedAt : (yOf.get(a.id) ?? 0) - (yOf.get(b.id) ?? 0)));
+
+  const boardVisible = mode !== 'table';
+  const place = async (id: string) => {
+    const c = cards.get(id);
+    if (!c) return;
+    const s = await freeSpot(netId, c.kind);
+    await placeCard(netId, id, s.x, s.y);
+    setSelected(id);
+    setFocusNonce(Date.now());
+  };
+  const newCard = async (kind: CardKind) => {
+    const id = await createCard(kind);
+    if (!dataset) await place(id);
+    setSelected(id);
+    setPanelHidden(false);
+  };
+  const openPdf = (paperId: string, page?: number) => {
+    if (paperMap.get(paperId)?.hasFile) openPaper(paperId, page);
+  };
+
+  const netMenu = (e: React.MouseEvent) =>
+    curNet &&
+    showMenu(e, [
+      { label: t('重命名…'), onClick: () => promptRenameNet(curNet.id, curNet.name) },
+      { label: t('新建卡片网络…'), onClick: () => promptNewNet() },
+      { divider: true, label: '' },
+      { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(curNet.id, curNet.name) },
+    ]);
+  const newMenu = (e: React.MouseEvent) => showMenu(e, KINDS.map((k) => ({ label: t('新建「{k}」卡片', { k: kindLabel(k) }), onClick: () => newCard(k) })));
+
+  const sel = selected ? cards.get(selected) : undefined;
+
+  return (
+    <div className="qv">
+      <div className="qv-main">
+        <div className="toolbar">
+          {dataset ? (
+            <h2 className="qv-title"><Icon name="table" size={17} /><span>{t('卡片数据集')}</span></h2>
+          ) : (
+            <h2 className="qv-title" title={t('卡片网络')}>
+              <Icon name="network" size={17} />
+              <span>{curNet?.name ?? t('卡片网络')}</span>
+              <button className="mini" title={t('重命名、新建或删除网络')} onClick={netMenu}><Icon name="chevronDown" size={14} /></button>
+            </h2>
+          )}
+          <button className="primary" onClick={newMenu}><Icon name="plus" size={14} /> {t('新卡片')}</button>
+          {!dataset && (
+            <div className="seg">
+              <button className={mode === 'table' ? 'on' : ''} onClick={() => setMode('table')} title={t('只看卡片数据集')}>{t('数据集')}</button>
+              <button className={mode === 'split' ? 'on' : ''} onClick={() => setMode('split')} title={t('左边数据集，右边白板，选中会联动')}>{t('左右并排')}</button>
+              <button className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')} title={t('只看白板')}>{t('白板')}</button>
+            </div>
+          )}
+          <span className="muted small">{dataset ? t('{n} 张卡片', { n: allCards.length }) : t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
+          <div className="spacer" />
+          <div className="search-box"><Icon name="search" size={14} /><input className="search" placeholder={t('筛选卡片…')} value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+          {!dataset && (
+            <button
+              title={t('复制为 Markdown：输出 → 理解 → 条目，附文献引用')}
+              onClick={async () => {
+                await navigator.clipboard.writeText(await boardMarkdown(netId));
+                setStatus(t('已复制大纲（Markdown）'));
+                setTimeout(() => setStatus(''), 2000);
+              }}
+            >
+              {t('复制大纲')}
+            </button>
+          )}
+        </div>
+        {mode !== 'board' && (
+          <div className="qv-legend ct-filters">
+            {!dataset && (
+              <span className="seg small">
+                <button className={!scopeAll ? 'on' : ''} onClick={() => (setScopeAll(false), localStorage.setItem('rr.cScope', 'board'))}>{t('本网络')}</button>
+                <button className={scopeAll ? 'on' : ''} onClick={() => (setScopeAll(true), localStorage.setItem('rr.cScope', 'all'))}>{t('全部卡片')}</button>
+              </span>
+            )}
+            {(['', ...KINDS] as const).map((k) => (
+              <button key={k} className={'ct-kindbtn ' + k + (kindFilter === k ? ' on' : '')} onClick={() => setKindFilter(k)}>{k ? kindLabel(k) : t('全部类型')}</button>
+            ))}
+            {boardVisible && <span className="muted">{t('把行拖到右边白板上即可放入')}</span>}
+          </div>
+        )}
+        <div className={'qv-body ' + mode}>
+          {mode !== 'board' && (
+            <div key={mode} className="qv-tablepane">
+              {mode === 'split' && <PanelResizer storageKey="rr.w.ctable" edge="right" min={320} max={1400} />}
+              <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={dataset ? null : onBoard} boardNames={boardNames} selected={selected} onSelect={setSelected} onPlace={boardVisible ? place : undefined} compact={mode === 'split'} />
+            </div>
+          )}
+          {boardVisible && <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={setSelected} onOpenPdf={openPdf} focusNonce={focusNonce} filter={filter} />}
+        </div>
+      </div>
+      {panelHidden ? (
+        <aside key="rail" className="qv-rail" onClick={() => setPanelHidden(false)} title={t('展开侧栏')}>
+          <button className="mini"><Icon name="chevronLeft" size={14} /></button>
+          <span className="qv-rail-label">{sel ? sel.title || kindLabel(sel.kind) : t('卡片详情')}</span>
+        </aside>
+      ) : (
+        <aside key="panel" className="qv-panel">
+          <PanelResizer storageKey="rr.w.qpanel" edge="left" min={280} max={720} />
+          <button className="mini qv-close" title={t('折叠侧栏')} onClick={() => setPanelHidden(true)}><Icon name="chevronRight" size={14} /></button>
+          {sel ? (
+            <CardPanel
+              key={sel.id}
+              card={sel}
+              cards={cards}
+              links={links}
+              paperMap={paperMap}
+              onBoard={dataset ? null : onBoard.has(sel.id)}
+              boards={boardNames.get(sel.id) ?? []}
+              onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))}
+              onOpenPdf={openPdf}
+              onPlace={() => place(sel.id)}
+              onRemoveFromBoard={() => removeFromBoard(netId, sel.id)}
+            />
+          ) : (
+            <div className="details-empty">{t('选中数据集的一行或白板上的卡片，在这里编辑。白板上：双击空白处新建卡片，拖动卡片右侧的圆点连线，卡片会对齐网格。')}</div>
+          )}
+        </aside>
+      )}
+    </div>
+  );
+}

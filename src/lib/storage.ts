@@ -27,7 +27,7 @@ const lib: DesktopLib | undefined = (window as unknown as { desktop?: { lib?: De
 export const isDesktop = !!lib;
 export const isWeb = !lib;
 
-export const MIRRORED_TABLES = ['papers', 'collections', 'annotations', 'topicFolders', 'topics', 'topicItems', 'topicDocs', 'recommendations', 'questions', 'questionLinks', 'questionNets', 'boardCards', 'boardEdges'] as const;
+export const MIRRORED_TABLES = ['papers', 'collections', 'annotations', 'topicFolders', 'topics', 'topicItems', 'topicDocs', 'recommendations', 'questions', 'questionLinks', 'questionNets', 'boardCards', 'boardEdges', 'cards', 'cardLinks'] as const;
 const PK: Record<string, string> = Object.fromEntries(MIRRORED_TABLES.map((t) => [t, 'id']));
 
 // =====================================================================================
@@ -141,7 +141,7 @@ export async function initStorage(onProgress?: (msg: string) => void) {
 // Web: GitHub sync
 // =====================================================================================
 // records are grouped into shard files so a change re-uploads only a small file
-const SHARDS: Record<string, number> = { papers: 16, annotations: 4, topicItems: 4 };
+const SHARDS: Record<string, number> = { papers: 16, annotations: 4, topicItems: 4, cards: 4, cardLinks: 2 };
 function shardOf(table: string, id: string) {
   const n = SHARDS[table] ?? 1;
   let h = 2166136261;

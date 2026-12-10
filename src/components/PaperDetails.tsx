@@ -6,7 +6,8 @@ import { apaReference, inTextCitation, toBibTeX } from '../lib/citation';
 import { resolveMetadata } from '../lib/crossref';
 import { useStore } from '../store';
 import PanelResizer from './PanelResizer';
-import PaperQuestions from './PaperQuestions';
+import PaperCards from './PaperCards';
+import { sourceIdFor } from '../lib/cards';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -85,7 +86,7 @@ export default function PaperDetails({ paper, multi = 0, inReader = false }: { p
   const topicItems = useLiveQuery(() => (paper ? db.topicItems.where('paperId').equals(paper.id).toArray() : []), [paper?.id]) ?? [];
   const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
   const [tab, setTab] = useState<'info' | 'notes' | 'questions'>('info');
-  const qCount = useLiveQuery(() => (paper ? db.questionLinks.where('paperId').equals(paper.id).count() : 0), [paper?.id]) ?? 0;
+  const qCount = useLiveQuery(() => (paper ? db.cardLinks.where('from').equals(sourceIdFor(paper.id)).count() : 0), [paper?.id]) ?? 0;
   const attachInput = useRef<HTMLInputElement>(null);
 
   if (!paper)
@@ -116,10 +117,10 @@ export default function PaperDetails({ paper, multi = 0, inReader = false }: { p
       <div className="seg">
         <button className={tab === 'info' ? 'on' : ''} onClick={() => setTab('info')}>{t('详情')}</button>
         <button className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}>{t('笔记')}</button>
-        {!inReader && <button className={tab === 'questions' ? 'on' : ''} onClick={() => setTab('questions')}>{t('问题')} {qCount || ''}</button>}
+        {!inReader && <button className={tab === 'questions' ? 'on' : ''} onClick={() => setTab('questions')}>{t('卡片')} {qCount || ''}</button>}
       </div>
       {tab === 'questions' && !inReader ? (
-        <div className="details-body pq-scroll"><PaperQuestions paperId={paper.id} /></div>
+        <div className="details-body pq-scroll"><PaperCards paperId={paper.id} /></div>
       ) : tab === 'info' ? (
         <div className="details-body">
           {!inReader && (

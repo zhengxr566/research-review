@@ -125,6 +125,39 @@ export interface ResearchQuestion {
   y?: number;
 }
 
+export type CardKind = 'source' | 'concept' | 'output';
+
+/** one slot of a card: a point, an excerpt, a finding */
+export interface CardRow {
+  id: string;
+  text: string;
+  page?: number; // page of the source PDF it comes from
+}
+
+/** A knowledge card: a source (paper, book, lecture…), an understanding (concept) or an output (article, report…) */
+export interface Card {
+  id: string;
+  kind: CardKind;
+  title: string;
+  rows: CardRow[];
+  note: string;
+  paperId?: string; // source cards: the library paper it stands for
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A connection between two cards (optionally from / into one row of a card); shown on every board that has both */
+export interface CardLink {
+  id: string;
+  from: string; // card ids
+  fromRow?: string;
+  to: string;
+  toRow?: string;
+  label: string;
+  tone?: 'refutes';
+  createdAt: number;
+}
+
 /** A card on a question network's whiteboard: where a question / paper sits, or a free note card */
 export interface BoardCard {
   id: string; // `${netId}|${ref}`
@@ -220,6 +253,8 @@ class RRDatabase extends Dexie {
   questionNets!: Table<QuestionNet, string>;
   boardCards!: Table<BoardCard, string>;
   boardEdges!: Table<BoardEdge, string>;
+  cards!: Table<Card, string>;
+  cardLinks!: Table<CardLink, string>;
 
   constructor() {
     super('research-review');
@@ -237,6 +272,7 @@ class RRDatabase extends Dexie {
     this.version(3).stores({ questions: 'id, parentId', questionLinks: 'id, questionId, paperId' });
     this.version(4).stores({ questionNets: 'id' });
     this.version(5).stores({ boardCards: 'id, netId', boardEdges: 'id, netId' });
+    this.version(6).stores({ cards: 'id, kind, paperId', cardLinks: 'id, from, to' });
   }
 }
 

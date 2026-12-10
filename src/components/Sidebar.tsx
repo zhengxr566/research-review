@@ -12,7 +12,7 @@ import {
   deleteTopicFolder,
   updateTopic,
 } from '../lib/actions';
-import { ensureNets, netOf, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
+import { ensureNets, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
 import { askText, confirmDialog, useMenu, useStore, type LibraryFilter } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -35,8 +35,9 @@ export default function Sidebar() {
   const folders = useLiveQuery(() => db.topicFolders.toArray(), []) ?? [];
   const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
   const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
-  const questions = useLiveQuery(() => db.questions.toArray(), []) ?? [];
-  const qLinks = useLiveQuery(() => db.questionLinks.toArray(), []) ?? [];
+  const allCards = useLiveQuery(() => db.cards.toArray(), []) ?? [];
+  const cardMap = new Map(allCards.map((c) => [c.id, c]));
+  const placedCards = useLiveQuery(() => db.boardCards.toArray(), []) ?? [];
   const nets = (useLiveQuery(() => db.questionNets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
   const qNet = useStore((s) => s.qNet);
   useEffect(() => void ensureNets(), [nets.length]);
@@ -244,62 +245,71 @@ export default function Sidebar() {
       </div>
 
       <div className="side-section">
-        <div className="side-title fold" onClick={() => toggleNet('__section')} title={t('研究问题网络')}>
+        <div className="side-title fold" onClick={() => toggleNet('__section')} title={t('卡片网络')}>
           <span className="fold-l">
             <Icon name={netOpen.__section ? 'chevronRight' : 'chevronDown'} size={12} />
-            {t('研究问题网络')}
+            {t('卡片')}
           </span>
-          <button className="mini" title={t('新建问题网络')} onClick={async (e) => { e.stopPropagation(); if (await promptNewNet()) setView({ kind: 'questions' }); }}><Icon name="plus" size={14} /></button>
+          <button className="mini" title={t('新建卡片网络')} onClick={async (e) => { e.stopPropagation(); if (await promptNewNet()) setView({ kind: 'questions' }); }}><Icon name="plus" size={14} /></button>
         </div>
-        {!netOpen.__section &&
-          nets.map((n) => {
-            const qs = questions.filter((q) => netOf(q) === n.id);
-            const top = qs.filter((q) => !q.parentId || !qs.some((p) => p.id === q.parentId)).sort((a, b) => a.order - b.order);
-            const open = !!netOpen[n.id];
-            const active = view.kind === 'questions' && qNet === n.id;
-            return (
-              <div key={n.id}>
-                <div
-                  className={'nav-item' + (active && !(view.kind === 'questions' && view.focus) ? ' active' : '')}
-                  style={{ paddingLeft: 12 }}
-                  onClick={() => (setQNet(n.id), setView({ kind: 'questions' }))}
-                  onDoubleClick={() => toggleNet(n.id)}
-                  onContextMenu={(e) =>
-                    showMenu(e, [
-                      { label: t('重命名'), onClick: () => promptRenameNet(n.id, n.name) },
-                      { label: t('新建问题网络…'), onClick: async () => { if (await promptNewNet()) setView({ kind: 'questions' }); } },
-                      { divider: true, label: '' },
-                      { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(n.id, n.name) },
-                    ])
-                  }
-                  title={n.name}
-                >
-                  <span className="caret" onClick={(e) => (e.stopPropagation(), toggleNet(n.id))}>
-                    {top.length ? <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /> : null}
-                  </span>
-                  <span className="ico"><Icon name={open ? 'folderOpen' : 'folder'} size={15} /></span>
-                  <span className="lbl">{n.name}</span>
-                  <span className="cnt">{qs.length || ''}</span>
-                </div>
-                {open &&
-                  top.map((q) => {
-                    const np = new Set(qLinks.filter((l) => l.questionId === q.id).map((l) => l.paperId)).size;
-                    return (
+        {!netOpen.__section && (
+          <>
+            <div className={'nav-item' + (view.kind === 'questions' && view.dataset ? ' active' : '')} onClick={() => setView({ kind: 'questions', dataset: true })} title={t('所有卡片的表格')}>
+              <span className="ico"><Icon name="table" size={15} /></span>
+              <span className="lbl">{t('卡片数据集')}</span>
+              <span className="cnt">{allCards.length || ''}</span>
+            </div>
+            {nets.map((n) => {
+              const here = placedCards
+                .filter((b) => b.netId === n.id && b.ref.startsWith('c:'))
+                .sort((x, y) => x.x - y.x || x.y - y.y)
+                .map((b) => cardMap.get(b.ref.slice(2)))
+                .filter((c): c is NonNullable<typeof c> => !!c);
+              const shown = here.filter((c) => c.kind !== 'source');
+              const open = !!netOpen[n.id];
+              const active = view.kind === 'questions' && !view.dataset && qNet === n.id;
+              return (
+                <div key={n.id}>
+                  <div
+                    className={'nav-item' + (active && !view.focus ? ' active' : '')}
+                    style={{ paddingLeft: 12 }}
+                    onClick={() => (setQNet(n.id), setView({ kind: 'questions' }))}
+                    onDoubleClick={() => toggleNet(n.id)}
+                    onContextMenu={(e) =>
+                      showMenu(e, [
+                        { label: t('重命名'), onClick: () => promptRenameNet(n.id, n.name) },
+                        { label: t('新建卡片网络…'), onClick: async () => { if (await promptNewNet()) setView({ kind: 'questions' }); } },
+                        { divider: true, label: '' },
+                        { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(n.id, n.name) },
+                      ])
+                    }
+                    title={n.name}
+                  >
+                    <span className="caret" onClick={(e) => (e.stopPropagation(), toggleNet(n.id))}>
+                      {shown.length ? <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /> : null}
+                    </span>
+                    <span className="ico"><Icon name="network" size={15} /></span>
+                    <span className="lbl">{n.name}</span>
+                    <span className="cnt">{here.length || ''}</span>
+                  </div>
+                  {open &&
+                    shown.map((c) => (
                       <div
-                        key={q.id}
-                        className={'nav-item side-q' + (view.kind === 'questions' && view.focus === q.id ? ' active' : '')}
+                        key={c.id}
+                        className={'nav-item side-q ' + c.kind + (active && view.focus === c.id ? ' active' : '')}
                         style={{ paddingLeft: 38 }}
-                        onClick={() => (setQNet(n.id), setView({ kind: 'questions', focus: q.id, nonce: Date.now() }))}
-                        title={q.text}
+                        onClick={() => (setQNet(n.id), setView({ kind: 'questions', focus: c.id, nonce: Date.now() }))}
+                        title={c.title}
                       >
-                        <span className="lbl">{q.text || t('（未命名问题）')}</span>
-                        <span className="cnt">{np || ''}</span>
+                        <span className="lbl">{c.title || t('（无标题）')}</span>
+                        <span className="cnt">{c.rows.length || ''}</span>
                       </div>
-                    );
-                  })}
-              </div>
-            );
-          })}
+                    ))}
+                </div>
+              );
+            })}
+          </>
+        )}
       </div>
 
       <div className={'side-section topics' + (dropTarget === 'f:root' ? ' drop' : '')} {...folderDrop(null)}>

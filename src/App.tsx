@@ -12,7 +12,8 @@ import Reader from './components/Reader';
 import Sidebar from './components/Sidebar';
 import TopicView from './components/TopicView';
 import RecommendView from './components/RecommendView';
-import QuestionView from './components/QuestionView';
+import CardView from './components/CardView';
+import { migrateQuestions } from './lib/cards';
 import Icon from './components/Icon';
 import { t, useLang } from './i18n';
 
@@ -133,6 +134,10 @@ export default function App() {
   const tabPapers = useLiveQuery(() => db.papers.where('id').anyOf(tabs).toArray(), [tabs.join()]) ?? [];
   const backupInput = useRef<HTMLInputElement>(null);
   const [libDir, setLibDir] = useState('');
+  // research questions are now cards: convert once (also picks up questions synced from a device not yet updated)
+  useEffect(() => {
+    migrateQuestions().catch((e) => console.error('card migration', e));
+  }, []);
   const sync = useSync();
   const [showSync, setShowSync] = useState(false);
   const ghRepo = sync.state === 'off' ? '' : getGhConfig()?.repo ?? '';
@@ -155,7 +160,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabPapers]);
 
-  const mainLabel = view.kind === 'topic' ? t('主题库') : view.kind === 'recommend' ? t('推荐文献') : view.kind === 'questions' ? t('研究问题网络') : t('文献库');
+  const mainLabel = view.kind === 'topic' ? t('主题库') : view.kind === 'recommend' ? t('推荐文献') : view.kind === 'questions' ? (view.dataset ? t('卡片数据集') : t('卡片网络')) : t('文献库');
 
   return (
     <div className="app">
@@ -248,7 +253,7 @@ export default function App() {
       <div className="body">
         <div className="main-area" style={{ display: activeTab === 'main' ? 'flex' : 'none' }}>
           <Sidebar />
-          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <QuestionView focus={view.focus} nonce={view.nonce} /> : <TopicView topicId={view.topicId} />}</main>
+          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : <TopicView topicId={view.topicId} />}</main>
         </div>
         {tabs.map((id) => (
           <Reader key={id} paperId={id} active={activeTab === id} />
