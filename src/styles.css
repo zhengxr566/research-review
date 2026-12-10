@@ -886,3 +886,6 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
   .panel-resize { width: 12px; }
   .panel-resize.left { left: -6px; }
 }
+/* card details: the four kind buttons share the width and wrap in a narrow panel instead of being cut off */
+.seg.cp-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); width: 100%; box-sizing: border-box; }
+.seg.cp-kinds button { min-width: 0; padding: 0 4px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
