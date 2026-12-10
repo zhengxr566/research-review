@@ -143,10 +143,11 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
               <span>{curNet?.name ?? t('卡片网络')}</span>
               <button className="mini" title={t('重命名、新建或删除网络')} onClick={netMenu}><Icon name="chevronDown" size={14} /></button>
             </h2>
-            <span className="muted small">{t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
+            <span className="muted small qv-count">{t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
             <div className="spacer" />
-            <button className={wide ? 'on' : ''} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
+            <button className={'qv-max' + (wide ? ' on' : '')} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
             <button
+              className="qv-copy"
               title={t('复制为 Markdown：主题 → 卡片 → 条目，附文献引用')}
               onClick={async () => {
                 await navigator.clipboard.writeText(await boardMarkdown(netId));

@@ -133,6 +133,17 @@ export default function App() {
   const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus, wide } = useStore();
   const showMenu = useMenu((s) => s.show);
   const { lang, setLang } = useLang();
+  // narrow screens: the left sidebar is a drawer over the content instead of taking width
+  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 900px)').matches);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    const mq = matchMedia('(max-width: 900px)');
+    const h = () => (setNarrow(mq.matches), setDrawer(false));
+    mq.addEventListener('change', h);
+    return () => mq.removeEventListener('change', h);
+  }, []);
+  useEffect(() => setDrawer(false), [view]);
+  const sideHidden = narrow ? !drawer : wide;
   const tabPapers = useLiveQuery(() => db.papers.where('id').anyOf(tabs).toArray(), [tabs.join()]) ?? [];
   const backupInput = useRef<HTMLInputElement>(null);
   const [libDir, setLibDir] = useState('');
@@ -257,19 +268,20 @@ export default function App() {
       </header>
       <div className="body">
         <div className="main-area" style={{ display: activeTab === 'main' ? 'flex' : 'none' }}>
-          {wide ? (
-            <div className="side-rail" title={t('展开左侧栏')} onClick={() => useStore.getState().setWide(false)}>
+          {sideHidden ? (
+            <div className="side-rail" title={t('展开左侧栏')} onClick={() => (narrow ? setDrawer(true) : useStore.getState().setWide(false))}>
               <Icon name="chevronRight" size={14} />
             </div>
           ) : (
-            <div className="side-wrap">
+            <div className={'side-wrap' + (narrow ? ' drawer' : '')}>
               <Sidebar />
-              <button className="mini side-collapse" title={t('收起左侧栏')} onClick={() => useStore.getState().setWide(true)}>
+              <button className="mini side-collapse" title={t('收起左侧栏')} onClick={() => (narrow ? setDrawer(false) : useStore.getState().setWide(true))}>
                 <Icon name="chevronLeft" size={14} />
               </button>
-              <PanelResizer storageKey="rr.w.side" edge="right" min={170} max={480} />
+              {!narrow && <PanelResizer storageKey="rr.w.side" edge="right" min={170} max={480} />}
             </div>
           )}
+          {narrow && drawer && <div className="side-backdrop" onClick={() => setDrawer(false)} />}
           <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : <TopicView topicId={view.topicId} />}</main>
         </div>
         {tabs.map((id) => (

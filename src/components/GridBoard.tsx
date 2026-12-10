@@ -267,7 +267,10 @@ export default function GridBoard({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
+      // mouse wheel and trackpad pinch zoom at the pointer; trackpad two-finger scroll and Shift+wheel pan
+      const mouseWheel = !e.shiftKey && e.deltaX === 0 && (e.deltaMode === 1 || Math.abs(e.deltaY) >= 40);
       if (e.ctrlKey || e.metaKey) zoomAt(viewRef.current.k * Math.exp(-e.deltaY * 0.004), e.clientX - r.left, e.clientY - r.top);
+      else if (mouseWheel) zoomAt(viewRef.current.k * Math.exp(-Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY * (e.deltaMode === 1 ? 33 : 1)), 120) * 0.0015), e.clientX - r.left, e.clientY - r.top);
       else setView((v) => ({ ...v, x: v.x - (e.shiftKey ? e.deltaY : e.deltaX), y: v.y - (e.shiftKey ? 0 : e.deltaY) }));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -680,10 +683,10 @@ export default function GridBoard({
       <div className="gb-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         {types.map((ty) => (
           <button key={ty.id} style={{ ['--tc' as string]: ty.color }} title={t('新建「{k}」卡片；也可以双击空白处', { k: ty.name })} onClick={() => addAtCenter(ty.id)}>
-            <i />＋ {ty.name}
+            <i />＋<span className="gb-tname"> {ty.name}</span>
           </button>
         ))}
-        <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框（也可以按住 Shift 拖动）')} onClick={() => setBoxMode(!boxMode)}>▭ {t('框选注释')}</button>
+        <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框（也可以按住 Shift 拖动）')} onClick={() => setBoxMode(!boxMode)}>▭<span className="gb-tname"> {t('框选注释')}</span></button>
       </div>
       <div className="gb-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
