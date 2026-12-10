@@ -65,7 +65,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   /** a card picked on the board shows its details; a collapsed panel stays collapsed so the board does not jump (on phones it opens as a drawer) */
   const pickOnBoard = (id: string | null) => {
     setSelected(id);
-    const phone = matchMedia('(max-width: 700px)').matches;
+    const phone = matchMedia('(max-width: 560px)').matches;
     if (id && (dockOpen || phone)) showTab('detail');
     else if (!id && phone) setDockOpenState(false); // tapping the board closes the drawer
   };
@@ -209,7 +209,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
     );
 
   return (
-    <div className={'qv cards' + (mode !== 'table' ? ' floating' : '')}>
+    <div className="qv cards">
       <div className="qv-main">
         <div className="toolbar">
           {dataset ? (

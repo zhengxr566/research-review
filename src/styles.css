@@ -842,20 +842,13 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 @media (max-width: 700px) {
   .gb-tname { display: none; }
   .gb-tools button { padding: 4px 8px; }
-  /* the right panel is a drawer like the left sidebar: full height, width adjustable, never the whole screen */
-  .cv-dock, .cv-dock.pinned { position: absolute !important; left: auto; right: 0; top: 0; bottom: 0; height: auto; width: min(320px, 76vw); max-width: 86vw; z-index: 30;
-    border: 0; border-left: 1px solid var(--border); border-radius: 12px 0 0 12px; box-shadow: -10px 0 30px rgba(38,33,25,.14); }
-  .qv-panel { position: absolute; left: auto; right: 0; top: 0; bottom: 0; height: auto; width: min(320px, 76vw); max-width: 86vw; min-width: 0; z-index: 20;
-    border-left: 1px solid var(--border); border-radius: 12px 0 0 12px; box-shadow: -10px 0 30px rgba(38,33,25,.14); }
-  .panel-resize { width: 12px; }
-  .panel-resize.left { left: -6px; }
 }
 /* collapsed left sidebar: same small edge tab as the right panel, no strip */
 .side-rail { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 12px; height: 40px; padding: 0; z-index: 15; align-items: center;
   border: 1px solid var(--border); border-left: 0; border-radius: 0 8px 8px 0; background: var(--surface); box-shadow: var(--shadow-sm); opacity: .7; }
 .side-rail:hover { opacity: 1; width: 16px; background: var(--surface); }
 /* library on phones: the paper details become a bottom sheet, hidden while nothing is selected */
-@media (max-width: 700px) {
+@media (max-width: 560px) {
   .library { position: relative; }
   .library > .details { position: absolute; left: 0; right: 0; bottom: 0; height: 58%; width: auto !important; z-index: 20; border-left: 0; border-top: 1px solid var(--border);
     border-radius: 12px 12px 0 0; box-shadow: 0 -8px 24px rgba(38,33,25,.12); }
@@ -877,3 +870,14 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
   box-shadow: 0 0 0 1px #e2ded6; }
 .gb-frame-del:hover { color: #b5483f; box-shadow: 0 0 0 1px #e3c3bf; }
 .gb-note.sel { border-color: #c9a560; box-shadow: 0 0 0 2px rgba(178,138,76,.45), 0 8px 22px rgba(120,95,40,.14); }
+
+/* phones: the right panels become drawers over the board (wider screens keep them beside it, like the paper details) */
+@media (max-width: 560px) {
+  /* the right panel is a drawer like the left sidebar: full height, width adjustable, never the whole screen */
+  .cv-dock, .cv-dock.pinned { position: absolute !important; left: auto; right: 0; top: 0; bottom: 0; height: auto; width: min(320px, 76vw); max-width: 86vw; z-index: 30;
+    border: 0; border-left: 1px solid var(--border); border-radius: 12px 0 0 12px; box-shadow: -10px 0 30px rgba(38,33,25,.14); }
+  .qv-panel { position: absolute; left: auto; right: 0; top: 0; bottom: 0; height: auto; width: min(320px, 76vw); max-width: 86vw; min-width: 0; z-index: 20;
+    border-left: 1px solid var(--border); border-radius: 12px 0 0 12px; box-shadow: -10px 0 30px rgba(38,33,25,.14); }
+  .panel-resize { width: 12px; }
+  .panel-resize.left { left: -6px; }
+}
