@@ -1,8 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { db, type Card, type CardKind, type CardLink, type Paper } from '../db';
-import { addRow, cardW, createCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, laneDefault, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
-import { addType, deleteType, moveType, TYPE_COLORS, typeOf, updateType, useCardTypes } from '../lib/cardTypes';
+import { addRow, cardW, createCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
 import { t } from '../i18n';
@@ -103,31 +103,13 @@ export default function GridBoard({
     return b.y + base + i * ROW + ROW / 2;
   };
 
-  // lanes: where the source / understanding / output columns are
-  const lanes = useMemo(() => {
-    const all = [...boxes.values()];
-    const top = all.length ? Math.min(...all.map((b) => b.y)) : 0;
-    // each column header sits over its cards, kept in type order without overlapping
-    const xs: Record<CardKind, number> = {};
-    let next = -Infinity;
-    for (const ty of types) {
-      const of = all.filter((b) => b.card.kind === ty.id);
-      const x = Math.max(of.length ? Math.min(...of.map((b) => b.x)) : Math.max(laneDefault(ty.id), next), next);
-      xs[ty.id] = x;
-      next = x + cardW(ty.id) + 40;
-    }
-    return { top: top - 120, xs, end: next };
-  }, [boxes, types]);
-  const laneAt = (x: number): CardKind =>
-    types.length ? types.reduce((best, ty) => (Math.abs(lanes.xs[ty.id] + cardW(ty.id) / 2 - x) < Math.abs(lanes.xs[best.id] + cardW(best.id) / 2 - x) ? ty : best), types[0]).id : defaultKind();
-
   // ---- view ----
   const fit = () => {
     const el = wrapRef.current;
     const bs = [...boxes.values()];
     if (!el || !bs.length) return;
     const minX = Math.min(...bs.map((b) => b.x)) - 40,
-      minY = lanes.top - 20,
+      minY = Math.min(...bs.map((b) => b.y)) - 40,
       maxX = Math.max(...bs.map((b) => b.x + b.w)) + 40,
       maxY = Math.max(...bs.map((b) => b.y + b.h)) + 40;
     const k = Math.min(1, Math.max(0.2, Math.min(el.clientWidth / (maxX - minX), el.clientHeight / (maxY - minY))));
@@ -191,7 +173,7 @@ export default function GridBoard({
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', u);
   };
-  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-lane, .gb-tools, .gb-zoom, .gb-hit, .gb-tag');
+  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-zoom, .gb-hit, .gb-tag');
 
   const bgDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || isUi(e.target)) return;
@@ -212,11 +194,18 @@ export default function GridBoard({
     setEditing({ card: id });
     return id;
   };
+  /** a new card of any kind where the board was double-clicked */
   const bgDouble = (e: React.MouseEvent) => {
     if (isUi(e.target)) return;
     const w = toWorld(e.clientX, e.clientY);
-    const kind = laneAt(w.x);
-    newCardAt(kind, w.x - cardW(kind) / 2, w.y - 20);
+    showMenu(e, types.map((ty) => ({ label: t('新建') + ' ' + ty.name, onClick: () => newCardAt(ty.id, snap(w.x - cardW(ty.id) / 2), snap(w.y - 20)) })));
+  };
+  /** toolbar: a new card in the middle of what is on screen */
+  const addAtCenter = async (kind: CardKind) => {
+    const el = wrapRef.current;
+    const c = el ? toWorld(el.getBoundingClientRect().left + el.clientWidth / 2, el.getBoundingClientRect().top + el.clientHeight / 3) : { x: 0, y: 0 };
+    const spot = await freeSpot(netId, kind, { x: c.x - cardW(kind) / 2, y: c.y });
+    await newCardAt(kind, spot.x, spot.y);
   };
 
   const cardDown = (e: React.PointerEvent, b: Box) => {
@@ -255,13 +244,10 @@ export default function GridBoard({
         const to = el?.closest<HTMLElement>('[data-card]')?.dataset.card;
         const toRow = el?.closest<HTMLElement>('[data-row]')?.dataset.row;
         if (to && to !== from) {
-          const src = cards.get(from),
-            dst = cards.get(to);
           await linkCards(from, to, { fromRow, toRow });
         } else if (!to) {
           const w = toWorld(ev.clientX, ev.clientY);
-          const src = cards.get(from);
-          const kind = laneAt(w.x) === 'source' && src?.kind === 'source' ? defaultKind() : laneAt(w.x);
+          const kind = defaultKind();
           await newCardAt(kind, w.x, w.y - 20, { id: from, row: fromRow });
         }
       },
@@ -397,7 +383,7 @@ export default function GridBoard({
       <div
         key={c.id}
         data-card={c.id}
-        className={'gb-card' + (c.kind === 'source' ? ' gb-source' : '') + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded')}
+        className={'gb-card gb-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id }))}
@@ -470,30 +456,6 @@ export default function GridBoard({
 
   const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#d9443c', 7], redBig: ['#d9443c', 10], gray: ['#8b8b93', 7], darkBig: ['#3f3f46', 10] };
   const g = GRID * view.k;
-  const typeMenu = (e: React.MouseEvent, id: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const ty = typeOf(id);
-    const others = types.filter((x) => x.id !== id);
-    showMenu(e, [
-      { label: t('重命名…'), onClick: async () => { const v = await askText(t('类型名称'), ty.name); if (v) updateType(id, { name: v }); } },
-      { label: t('颜色'), submenu: TYPE_COLORS.map((c) => ({ label: (ty.color === c ? '● ' : '○ ') + c, onClick: () => updateType(id, { color: c }) })) },
-      { label: (ty.list ? '✓ ' : '') + t('列出连进来的卡片（如文章大纲）'), onClick: () => updateType(id, { list: !ty.list }) },
-      { label: t('左移'), onClick: () => moveType(id, -1) },
-      { label: t('右移'), onClick: () => moveType(id, 1) },
-      { divider: true, label: '' },
-      {
-        label: t('删除这个类型…'),
-        danger: true,
-        disabled: id === 'source' || !others.length,
-        onClick: async () => {
-          const to = others.find((x) => x.id !== 'source') ?? others[0];
-          if (await confirmDialog(t('删除类型'), t('删除类型「{name}」？这一类的卡片会改为「{to}」。', { name: ty.name, to: to.name }))) deleteType(id, to.id);
-        },
-      },
-    ]);
-  };
-
   return (
     <div
       ref={wrapRef}
@@ -508,38 +470,6 @@ export default function GridBoard({
       style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${g}px ${g}px` }}
     >
       <div className="gb-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
-        {/* column headers: one per card type, arrows between them */}
-        <svg className="gb-svg">
-          {types.slice(0, -1).map((ty, i) => {
-            const x1 = lanes.xs[ty.id] + cardW(ty.id),
-              x2 = lanes.xs[types[i + 1].id];
-            if (x2 - x1 < 30) return null;
-            return <line key={ty.id} x1={x1 + 6} y1={lanes.top + 16} x2={x2 - 6} y2={lanes.top + 16} stroke="#a1a1aa" strokeWidth={2} markerEnd="url(#gb-darkBig)" />;
-          })}
-        </svg>
-        {types.map((ty) => (
-          <div
-            key={ty.id}
-            className="gb-lane"
-            style={{ left: lanes.xs[ty.id], top: lanes.top, width: cardW(ty.id), ['--tc' as string]: ty.color }}
-            title={t('点击新建「{k}」卡片；双击或右键修改类型', { k: ty.name })}
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={async (e) => { e.stopPropagation(); const v = await askText(t('类型名称'), ty.name); if (v) updateType(ty.id, { name: v }); }}
-            onContextMenu={(e) => typeMenu(e, ty.id)}
-            onClick={async (e) => {
-              if (e.detail > 1) return;
-              const ys = [...boxes.values()].filter((b) => b.card.kind === ty.id);
-              const spot = await freeSpot(netId, ty.id, { x: lanes.xs[ty.id], y: ys.length ? Math.max(...ys.map((b) => b.y + b.h)) + GRID * 2 : lanes.top + 120 });
-              await newCardAt(ty.id, spot.x, spot.y);
-            }}
-          >
-            <i />{ty.name}{ty.list ? <span>{t('列表')}</span> : null} <b>＋</b>
-          </div>
-        ))}
-        <div className="gb-lane add" style={{ left: lanes.end, top: lanes.top }} title={t('新建一个卡片类型（一列）')} onPointerDown={(e) => e.stopPropagation()} onClick={async () => { const v = await askText(t('新的卡片类型'), '', t('例如：理解、问题、方法、输出')); if (v) addType(v); }}>
-          ＋ {t('类型')}
-        </div>
-
         <svg className="gb-svg">
           <defs>
             {Object.entries(markers).map(([k, [c, s]]) => (
@@ -572,6 +502,13 @@ export default function GridBoard({
         {[...boxes.values()].map(renderCard)}
       </div>
 
+      <div className="gb-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        {types.map((ty) => (
+          <button key={ty.id} style={{ ['--tc' as string]: ty.color }} title={t('新建「{k}」卡片；也可以双击空白处', { k: ty.name })} onClick={() => addAtCenter(ty.id)}>
+            <i />＋ {ty.name}
+          </button>
+        ))}
+      </div>
       <div className="gb-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
         <span>{Math.round(view.k * 100)}%</span>

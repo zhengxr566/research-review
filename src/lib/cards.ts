@@ -4,7 +4,7 @@ import { db, type BoardCard, type Card, type CardKind, type CardLink, type Paper
 import { authorShort } from './citation';
 import { cardId as boardId } from './board';
 import { t } from '../i18n';
-import { kinds, typeOf } from './cardTypes';
+import { typeOf } from './cardTypes';
 
 export { kinds, defaultKind } from './cardTypes';
 export const kindLabel = (k: CardKind) => typeOf(k).name;
@@ -128,10 +128,11 @@ export async function freeSpot(netId: string, kind: CardKind, near?: { x: number
   let x: number, y: number;
   if (near) ({ x, y } = near);
   else {
+    // under the cards of the same kind, else under everything
     const same = onBoard.filter((b) => cards.get(b.ref.slice(2))!.kind === kind);
-    const laneX = same.length ? Math.min(...same.map((b) => b.x)) : laneDefault(kind);
-    x = laneX;
-    y = same.length ? Math.max(...same.map((b) => b.y)) : 0;
+    const pool = same.length ? same : onBoard;
+    x = pool.length ? Math.min(...pool.map((b) => b.x)) : 0;
+    y = pool.length ? Math.max(...pool.map((b) => b.y)) : 0;
   }
   const w = cardW(kind),
     h = 120;
@@ -139,7 +140,6 @@ export async function freeSpot(netId: string, kind: CardKind, near?: { x: number
   for (let i = 0; i < 200 && !free(x, y); i++) y += GRID;
   return { x: snap(x), y: snap(y) };
 }
-export const laneDefault = (k: CardKind) => Math.max(0, kinds().indexOf(k)) * 420;
 
 /** attach a paper to an understanding card: the excerpt becomes a row of that card, fed by the paper's source card */
 export async function attachPaper(paper: Paper, targetId: string, excerpt = '', page?: number, tone?: 'refutes') {
@@ -150,7 +150,7 @@ export async function attachPaper(paper: Paper, targetId: string, excerpt = '', 
   const target = ref(targetId);
   for (const b of await db.boardCards.filter((b) => b.ref === target).toArray()) {
     if (await db.boardCards.get(boardId(b.netId, ref(src)))) continue;
-    const spot = await freeSpot(b.netId, 'source', { x: Math.min(b.x - 360, laneDefault('source')), y: b.y });
+    const spot = await freeSpot(b.netId, 'source', { x: b.x - 300, y: b.y });
     await placeCard(b.netId, src, spot.x, spot.y);
   }
   return src;

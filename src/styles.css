@@ -664,14 +664,6 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 .gb-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .gb-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .gb-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
-.gb-lane { position: absolute; box-sizing: border-box; height: 32px; padding: 0 10px; display: flex; align-items: center; gap: 6px; background: #fff;
-  border: 1px solid #d4d4d8; border-radius: 6px; font-size: 14px; font-weight: 650; color: #27272a; cursor: pointer; white-space: nowrap; overflow: hidden; }
-.gb-lane i { width: 9px; height: 9px; border-radius: 2px; background: var(--tc); flex-shrink: 0; }
-.gb-lane span { font-size: 10.5px; font-weight: 500; color: #71717a; border: 1px solid #e4e4e7; border-radius: 3px; padding: 0 4px; }
-.gb-lane b { margin-left: auto; font-weight: 400; color: #71717a; opacity: 0; }
-.gb-lane:hover { border-color: #a1a1aa; }
-.gb-lane:hover b { opacity: 1; }
-.gb-lane.add { width: auto; border-style: dashed; color: #71717a; font-weight: 500; font-size: 13px; }
 .gb-card { --tc: #4a74c9; position: absolute; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--tc) 45%, #d4d4d8); border-top: 3px solid var(--tc);
   border-radius: 6px; padding: 0 6px 6px; cursor: grab; background: color-mix(in srgb, var(--tc) 5%, #fff);
   box-shadow: 0 1px 2px rgba(0,0,0,.05); transition: box-shadow .12s, opacity .12s; }
@@ -731,3 +723,14 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 .qv.cards.floating .qv-panel { position: absolute; right: 10px; top: 52px; bottom: 10px; width: 310px; max-width: 40%; z-index: 20; border: 1px solid var(--border);
   border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.14); background: var(--surface); }
 .qv.cards.floating .qv-rail { position: absolute; right: 10px; top: 52px; height: auto; padding: 8px 0 12px; z-index: 20; border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-sm); background: var(--surface); }
+/* the four kinds of element */
+.gb-tools { position: absolute; left: 10px; top: 10px; display: flex; gap: 4px; z-index: 5; background: #fff; border: 1px solid #e4e4e7; border-radius: 8px; padding: 3px; box-shadow: var(--shadow-sm); }
+.gb-tools button { display: flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 9px; border-radius: 5px; color: #3f3f46; }
+.gb-tools button:hover { background: color-mix(in srgb, var(--tc) 10%, #fff); }
+.gb-tools i { width: 8px; height: 8px; border-radius: 2px; background: var(--tc); }
+.gb-topic { border-width: 2px; border-top-width: 6px; background: color-mix(in srgb, var(--tc) 8%, #fff); }
+.gb-topic .gb-head { font-size: 16px; height: 37px; }
+.gb-note { border: 1px solid color-mix(in srgb, var(--tc) 35%, #fff); border-top-width: 1px; background: #fff8dc; box-shadow: 1px 2px 6px rgba(0,0,0,.08); }
+.gb-note .gb-head { font-weight: 500; font-size: 13.5px; }
+.gb-note .gb-row { background: transparent; border-color: transparent; }
+.gb-source { border-style: solid; border-top-style: dashed; }
