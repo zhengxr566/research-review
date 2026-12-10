@@ -21,11 +21,12 @@ export default function PanelResizer({ storageKey, edge, min = 220, max = 720 }:
     if (!panel) return;
     e.preventDefault();
     const x0 = e.clientX;
-    const w0 = panel.getBoundingClientRect().width;
+    const w0 = panel.offsetWidth;
+    const z = panel.getBoundingClientRect().width / (panel.offsetWidth || 1) || 1; // CSS zoom of the panel
     setDragging(true);
     document.body.classList.add('col-resizing');
     const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - x0;
+      const dx = (ev.clientX - x0) / z;
       const w = Math.min(max, Math.max(min, Math.round(edge === 'left' ? w0 - dx : w0 + dx)));
       panel.style.width = w + 'px';
     };
@@ -34,7 +35,7 @@ export default function PanelResizer({ storageKey, edge, min = 220, max = 720 }:
       window.removeEventListener('pointerup', up);
       document.body.classList.remove('col-resizing');
       setDragging(false);
-      localStorage.setItem(storageKey, String(Math.round(panel.getBoundingClientRect().width)));
+      localStorage.setItem(storageKey, String(panel.offsetWidth));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

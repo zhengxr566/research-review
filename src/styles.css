@@ -889,3 +889,12 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 /* card details: the four kind buttons share the width and wrap in a narrow panel instead of being cut off */
 .seg.cp-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); width: 100%; box-sizing: border-box; }
 .seg.cp-kinds button { min-width: 0; padding: 0 4px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
+/* details panels scroll instead of squashing their text boxes when the content is taller than the panel */
+.qv-panel-body > *, .details-body > *, .field > *, .cp-row > * { flex-shrink: 0; }
+.cp-title { min-height: 34px; }
+.field textarea { min-height: 52px; }
+.cp-rowtext { min-height: 44px; }
+
+/* interface size (Aa in the top bar): every panel and toolbar scales; the whiteboard canvas keeps its own zoom */
+.topbar, .side-wrap, .side-rail, .content > :not(.qv), .qv-main > :not(.qv-body), .qv-body > .qv-tablepane, .qv > aside, .qv > .qv-rail, .gb-tools, .gb-zoom { zoom: var(--ui, 1); }
+.ui-size { font-weight: 600; letter-spacing: -.02em; }

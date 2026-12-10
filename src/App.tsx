@@ -129,10 +129,21 @@ function ContextMenu() {
   return <MenuList items={menu.items} x={menu.x} y={menu.y} />;
 }
 
+const UI_SIZES: [number, string][] = [
+  [0.9, '小'],
+  [1, '标准'],
+  [1.12, '大'],
+  [1.25, '特大'],
+];
+const applyUi = (v: number) => document.documentElement.style.setProperty('--ui', String(v));
+applyUi(Number(localStorage.getItem('rr.ui')) || 1);
+
 export default function App() {
   const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus, wide } = useStore();
   const showMenu = useMenu((s) => s.show);
   const { lang, setLang } = useLang();
+  const [ui, setUi] = useState(() => Number(localStorage.getItem('rr.ui')) || 1);
+  const pickUi = (v: number) => (localStorage.setItem('rr.ui', String(v)), applyUi(v), setUi(v));
   // narrow screens: the left sidebar is a drawer over the content instead of taking width
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 900px)').matches);
   const [drawer, setDrawer] = useState(false);
@@ -202,6 +213,13 @@ export default function App() {
             );
           })}
         </div>
+        <button
+          className="mini light ui-size"
+          title={t('界面和文字大小')}
+          onClick={(e) => showMenu(e, UI_SIZES.map(([v, n]) => ({ label: (ui === v ? '✓ ' : '　') + t(n) + '  ' + Math.round(v * 100) + '%', onClick: () => pickUi(v) })))}
+        >
+          Aa
+        </button>
         <div className="seg lang-seg" title="语言 / 言語">
           <button className={lang === 'zh' ? 'on' : ''} onClick={() => setLang('zh')}>中文</button>
           <button className={lang === 'ja' ? 'on' : ''} onClick={() => setLang('ja')}>日本語</button>
