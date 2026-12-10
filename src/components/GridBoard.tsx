@@ -42,10 +42,10 @@ const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >
 
 /** line styles: from a source dashed in the source colour, into a list card dashed grey, between cards solid; red = refutes */
 function styleOf(l: CardLink, from: Card, to: Card) {
-  if (l.tone === 'refutes') return from.kind === 'source' ? { c: '#d9443c', w: 1.5, dash: '6 5', m: 'red' } : { c: '#d9443c', w: 2.2, m: 'redBig' };
+  if (l.tone === 'refutes') return from.kind === 'source' ? { c: '#b5483f', w: 1.5, dash: '6 5', m: 'red' } : { c: '#b5483f', w: 2.2, m: 'redBig' };
   if (from.kind === 'source') return { c: typeOf('source').color, w: 1.5, dash: '6 5', m: 'green' };
-  if (isList(to.kind)) return { c: '#8b8b93', w: 1.5, dash: '8 6', m: 'gray' };
-  return { c: '#3f3f46', w: 2.2, m: 'darkBig' };
+  if (isList(to.kind)) return { c: '#aaa59c', w: 1.5, dash: '8 6', m: 'gray' };
+  return { c: '#3b3934', w: 2.2, m: 'darkBig' };
 }
 
 /**
@@ -605,7 +605,7 @@ export default function GridBoard({
     );
   };
 
-  const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#d9443c', 7], redBig: ['#d9443c', 10], gray: ['#8b8b93', 7], darkBig: ['#3f3f46', 10] };
+  const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#b5483f', 7], redBig: ['#b5483f', 10], gray: ['#aaa59c', 7], darkBig: ['#3b3934', 10] };
   const g = GRID * view.k;
   return (
     <div
@@ -642,7 +642,7 @@ export default function GridBoard({
               </g>
             );
           })}
-          {connect && <path d={`M${connect.a.x},${connect.a.y} L${connect.b.x},${connect.a.y} L${connect.b.x},${connect.b.y}`} fill="none" stroke="#7aa2ff" strokeWidth={2} strokeDasharray="5 4" />}
+          {connect && <path d={`M${connect.a.x},${connect.a.y} L${connect.b.x},${connect.a.y} L${connect.b.x},${connect.b.y}`} fill="none" stroke="#6f8ea6" strokeWidth={2} strokeDasharray="5 4" />}
         </svg>
         {routes.map(({ l, mid, vertical }) =>
           l.label ? (
