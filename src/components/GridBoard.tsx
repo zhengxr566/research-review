@@ -429,7 +429,7 @@ export default function GridBoard({
   const bgDouble = (e: React.MouseEvent) => {
     if (isUi(e.target)) return;
     const w = toWorld(e.clientX, e.clientY);
-    showMenu(e, types.map((ty) => ({ label: t('新建') + ' ' + ty.name, onClick: () => newCardAt(ty.id, snap(w.x - cardW(ty.id) / 2), snap(w.y - 20)) })));
+    showMenu(e, types.map((ty) => ({ label: t('新建「{k}」卡片', { k: ty.name }), onClick: () => newCardAt(ty.id, snap(w.x - cardW(ty.id) / 2), snap(w.y - 20)) })));
   };
   /** toolbar: a new card in the middle of what is on screen */
   const addAtCenter = async (kind: CardKind) => {
