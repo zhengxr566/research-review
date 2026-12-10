@@ -2,7 +2,7 @@
    ResearchReview — minimal modern theme
    ============================================================ */
 :root {
-  --bg: #f5f4f1;
+  --bg: #ffffff;
   --surface: #ffffff;
   --subtle: #faf9f7;
   --hover: #f1efeb;
@@ -898,3 +898,6 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 /* interface size (Aa in the top bar): every panel and toolbar scales; the whiteboard canvas keeps its own zoom */
 .topbar, .side-wrap, .side-rail, .content > :not(.qv), .qv-main > :not(.qv-body), .qv-body > .qv-tablepane, .qv > aside, .qv > .qv-rail, .gb-tools, .gb-zoom { zoom: var(--ui, 1); }
 .ui-size { font-weight: 600; letter-spacing: -.02em; }
+/* white base everywhere: panels are separated by hairlines, not by tinted backgrounds */
+.sidebar, .side-wrap.drawer, .qv-panel, .cv-dock, .topbar, .details, .library, .lib-main { background: #fff; }
+.gb { background-color: #fff; background-image: radial-gradient(circle, #e3e0da 1px, transparent 1.3px); }
