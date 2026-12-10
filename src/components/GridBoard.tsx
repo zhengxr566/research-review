@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { db, type Card, type CardKind, type CardLink, type Paper } from '../db';
-import { addRow, CARD_W, createCard, freeSpot, deleteLink, deleteRow, GRID, KINDS, kindLabel, laneDefault, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addRow, cardW, createCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, laneDefault, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addType, deleteType, moveType, TYPE_COLORS, typeOf, updateType, useCardTypes } from '../lib/cardTypes';
 import { savePositions } from '../lib/board';
-import { askText, useMenu, useStore, type MenuItem } from '../store';
+import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
 import { t } from '../i18n';
 
 export const DT_CARD = 'application/x-rr-card';
@@ -12,7 +13,7 @@ const HEAD = 40;
 const ROW = 30;
 const INFO = 36; // paper line on source cards
 const BULLET = 22;
-const MIN_H: Record<CardKind, number> = { source: 160, concept: 100, output: 160 };
+const minH = (k: CardKind) => (k === 'source' || isList(k) ? 160 : 100);
 
 interface Box {
   id: string;
@@ -30,12 +31,12 @@ interface Pt {
 
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
-/** the green / red / white line styles of the source → understanding → output flow */
+/** line styles: from a source dashed in the source colour, into a list card dashed grey, between cards solid; red = refutes */
 function styleOf(l: CardLink, from: Card, to: Card) {
-  if (from.kind === 'source') return l.tone === 'refutes' ? { c: '#e0605a', w: 1.5, dash: '6 5', m: 'red' } : { c: '#4fae6c', w: 1.5, dash: '6 5', m: 'green' };
-  if (to.kind === 'output') return { c: '#d6d6d6', w: 1.5, dash: '8 6', m: 'white' };
-  if (from.kind === 'concept' && to.kind === 'concept') return l.tone === 'refutes' ? { c: '#e0605a', w: 2.6, m: 'redBig' } : { c: '#ececec', w: 2.6, m: 'whiteBig' };
-  return { c: '#9a9aa2', w: 1.5, dash: '6 5', m: 'gray' };
+  if (l.tone === 'refutes') return from.kind === 'source' ? { c: '#d9443c', w: 1.5, dash: '6 5', m: 'red' } : { c: '#d9443c', w: 2.2, m: 'redBig' };
+  if (from.kind === 'source') return { c: typeOf('source').color, w: 1.5, dash: '6 5', m: 'green' };
+  if (isList(to.kind)) return { c: '#8b8b93', w: 1.5, dash: '8 6', m: 'gray' };
+  return { c: '#3f3f46', w: 2.2, m: 'darkBig' };
 }
 
 /**
@@ -64,6 +65,7 @@ export default function GridBoard({
   filter: string;
 }) {
   const showMenu = useMenu((s) => s.show);
+  const types = useCardTypes((s) => s.types);
   const setStatus = useStore((s) => s.setStatus);
   const placed = useLiveQuery(() => db.boardCards.where('netId').equals(netId).toArray(), [netId]);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -83,21 +85,21 @@ export default function GridBoard({
       if (!b.ref.startsWith('c:')) continue;
       const card = cards.get(b.ref.slice(2));
       if (!card) continue;
-      const bullets = card.kind === 'output' ? links.filter((l) => l.to === card.id && cards.has(l.from)).sort((a, b) => a.createdAt - b.createdAt) : [];
+      const bullets = isList(card.kind) ? links.filter((l) => l.to === card.id && cards.has(l.from)).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
-      const body = card.kind === 'output' ? 10 + bullets.length * BULLET + 10 + card.rows.length * ROW : info + (card.rows.length + 1) * ROW + 8;
-      const h = Math.ceil(Math.max(MIN_H[card.kind], HEAD + body) / GRID) * GRID;
+      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + (card.rows.length + 1) * ROW + 8;
+      const h = Math.ceil(Math.max(minH(card.kind), HEAD + body) / GRID) * GRID;
       const p = dragPos?.id === card.id ? dragPos : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: CARD_W[card.kind], h, bullets });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: cardW(card.kind), h, bullets });
     }
     return out;
-  }, [placed, cards, links, dragPos]);
+  }, [placed, cards, links, dragPos, types]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
     if (!rowId) return null;
     const i = b.card.rows.findIndex((r) => r.id === rowId);
     if (i < 0) return null;
-    const base = b.card.kind === 'output' ? HEAD + 10 + b.bullets.length * BULLET + 10 : HEAD + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
+    const base = HEAD + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
     return b.y + base + i * ROW + ROW / 2;
   };
 
@@ -105,13 +107,19 @@ export default function GridBoard({
   const lanes = useMemo(() => {
     const all = [...boxes.values()];
     const top = all.length ? Math.min(...all.map((b) => b.y)) : 0;
-    const xs = Object.fromEntries(KINDS.map((k) => {
-      const of = all.filter((b) => b.card.kind === k);
-      return [k, of.length ? Math.min(...of.map((b) => b.x)) : laneDefault(k)];
-    })) as Record<CardKind, number>;
-    return { top: top - 120, xs };
-  }, [boxes]);
-  const laneAt = (x: number): CardKind => KINDS.reduce((best, k) => (Math.abs(lanes.xs[k] + CARD_W[k] / 2 - x) < Math.abs(lanes.xs[best] + CARD_W[best] / 2 - x) ? k : best), 'concept' as CardKind);
+    // each column header sits over its cards, kept in type order without overlapping
+    const xs: Record<CardKind, number> = {};
+    let next = -Infinity;
+    for (const ty of types) {
+      const of = all.filter((b) => b.card.kind === ty.id);
+      const x = Math.max(of.length ? Math.min(...of.map((b) => b.x)) : Math.max(laneDefault(ty.id), next), next);
+      xs[ty.id] = x;
+      next = x + cardW(ty.id) + 40;
+    }
+    return { top: top - 120, xs, end: next };
+  }, [boxes, types]);
+  const laneAt = (x: number): CardKind =>
+    types.length ? types.reduce((best, ty) => (Math.abs(lanes.xs[ty.id] + cardW(ty.id) / 2 - x) < Math.abs(lanes.xs[best.id] + cardW(best.id) / 2 - x) ? ty : best), types[0]).id : defaultKind();
 
   // ---- view ----
   const fit = () => {
@@ -208,7 +216,7 @@ export default function GridBoard({
     if (isUi(e.target)) return;
     const w = toWorld(e.clientX, e.clientY);
     const kind = laneAt(w.x);
-    newCardAt(kind, w.x - CARD_W[kind] / 2, w.y - 20);
+    newCardAt(kind, w.x - cardW(kind) / 2, w.y - 20);
   };
 
   const cardDown = (e: React.PointerEvent, b: Box) => {
@@ -249,12 +257,11 @@ export default function GridBoard({
         if (to && to !== from) {
           const src = cards.get(from),
             dst = cards.get(to);
-          await linkCards(from, to, { fromRow, toRow: dst?.kind === 'output' ? undefined : toRow });
-          if (src?.kind === 'output') (setStatus(t('提示：输出卡片一般是连线的终点')), setTimeout(() => setStatus(''), 2500));
+          await linkCards(from, to, { fromRow, toRow });
         } else if (!to) {
           const w = toWorld(ev.clientX, ev.clientY);
           const src = cards.get(from);
-          const kind = laneAt(w.x) === 'source' ? (src?.kind === 'source' ? 'concept' : 'concept') : laneAt(w.x);
+          const kind = laneAt(w.x) === 'source' && src?.kind === 'source' ? defaultKind() : laneAt(w.x);
           await newCardAt(kind, w.x, w.y - 20, { id: from, row: fromRow });
         }
       },
@@ -283,8 +290,8 @@ export default function GridBoard({
     const c = b.card;
     const items: MenuItem[] = [
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
-      ...(c.kind !== 'output' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
-      { label: t('类型'), submenu: KINDS.map((k) => ({ label: (c.kind === k ? '✓ ' : '　') + kindLabel(k), onClick: () => updateCard(c.id, { kind: k }) })) },
+      { label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) },
+      { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },
       ...(c.paperId && paperMap.get(c.paperId)?.hasFile ? [{ label: t('阅读 PDF'), onClick: () => onOpenPdf(c.paperId!) }] : []),
       { divider: true, label: '' },
       { label: t('从这个网络移除（卡片保留在数据集）'), onClick: () => (removeFromBoard(netId, c.id), onSelect(null)) },
@@ -338,7 +345,7 @@ export default function GridBoard({
       const st = styleOf(l, A.card, B.card);
       const ay = rowY(A, l.fromRow) ?? A.y + A.h / 2;
       let by: number;
-      if (B.card.kind === 'output') {
+      if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
         const i = B.bullets.findIndex((x) => x.id === l.id);
         by = B.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2;
       } else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, HEAD + 20);
@@ -390,8 +397,8 @@ export default function GridBoard({
       <div
         key={c.id}
         data-card={c.id}
-        className={`gb-card gb-${c.kind}` + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded')}
-        style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+        className={'gb-card' + (c.kind === 'source' ? ' gb-source' : '') + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded')}
+        style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id }))}
         onContextMenu={(e) => cardMenu(e, b)}
@@ -408,11 +415,11 @@ export default function GridBoard({
             {p ? p.title : t('（文献已删除）')}
           </div>
         )}
-        {c.kind === 'output' && (
+        {b.bullets.length > 0 && (
           <ul className="gb-bullets">
             {b.bullets.map((l) => (
               <li key={l.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => onSelect(l.from)} title={cards.get(l.from)?.title}>
-                {cards.get(l.from)?.title || kindLabel(cards.get(l.from)?.kind ?? 'concept')}
+                {cards.get(l.from)?.title || kindLabel(cards.get(l.from)?.kind ?? '')}
               </li>
             ))}
           </ul>
@@ -447,7 +454,7 @@ export default function GridBoard({
             </div>
           ),
         )}
-        {c.kind !== 'output' && (
+        {(
           <div
             className="gb-row add"
             onPointerDown={(e) => e.stopPropagation()}
@@ -461,9 +468,31 @@ export default function GridBoard({
     );
   };
 
-  const markers: Record<string, [string, number]> = { green: ['#4fae6c', 7], red: ['#e0605a', 7], white: ['#d6d6d6', 7], whiteBig: ['#ececec', 11], redBig: ['#e0605a', 11], gray: ['#9a9aa2', 7] };
+  const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#d9443c', 7], redBig: ['#d9443c', 10], gray: ['#8b8b93', 7], darkBig: ['#3f3f46', 10] };
   const g = GRID * view.k;
-  const laneOrder: CardKind[] = ['source', 'concept', 'output'];
+  const typeMenu = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const ty = typeOf(id);
+    const others = types.filter((x) => x.id !== id);
+    showMenu(e, [
+      { label: t('重命名…'), onClick: async () => { const v = await askText(t('类型名称'), ty.name); if (v) updateType(id, { name: v }); } },
+      { label: t('颜色'), submenu: TYPE_COLORS.map((c) => ({ label: (ty.color === c ? '● ' : '○ ') + c, onClick: () => updateType(id, { color: c }) })) },
+      { label: (ty.list ? '✓ ' : '') + t('列出连进来的卡片（如文章大纲）'), onClick: () => updateType(id, { list: !ty.list }) },
+      { label: t('左移'), onClick: () => moveType(id, -1) },
+      { label: t('右移'), onClick: () => moveType(id, 1) },
+      { divider: true, label: '' },
+      {
+        label: t('删除这个类型…'),
+        danger: true,
+        disabled: id === 'source' || !others.length,
+        onClick: async () => {
+          const to = others.find((x) => x.id !== 'source') ?? others[0];
+          if (await confirmDialog(t('删除类型'), t('删除类型「{name}」？这一类的卡片会改为「{to}」。', { name: ty.name, to: to.name }))) deleteType(id, to.id);
+        },
+      },
+    ]);
+  };
 
   return (
     <div
@@ -479,31 +508,37 @@ export default function GridBoard({
       style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${g}px ${g}px` }}
     >
       <div className="gb-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
-        {/* lane headers: Source → Understanding → Output */}
+        {/* column headers: one per card type, arrows between them */}
         <svg className="gb-svg">
-          {laneOrder.slice(0, -1).map((k, i) => {
-            const x1 = lanes.xs[k] + CARD_W[k],
-              x2 = lanes.xs[laneOrder[i + 1]];
+          {types.slice(0, -1).map((ty, i) => {
+            const x1 = lanes.xs[ty.id] + cardW(ty.id),
+              x2 = lanes.xs[types[i + 1].id];
             if (x2 - x1 < 30) return null;
-            return <line key={k} x1={x1 + 6} y1={lanes.top + 18} x2={x2 - 6} y2={lanes.top + 18} stroke="#e8e8e8" strokeWidth={2.5} markerEnd="url(#gb-whiteBig)" />;
+            return <line key={ty.id} x1={x1 + 6} y1={lanes.top + 16} x2={x2 - 6} y2={lanes.top + 16} stroke="#a1a1aa" strokeWidth={2} markerEnd="url(#gb-darkBig)" />;
           })}
         </svg>
-        {laneOrder.map((k) => (
+        {types.map((ty) => (
           <div
-            key={k}
+            key={ty.id}
             className="gb-lane"
-            style={{ left: lanes.xs[k], top: lanes.top, width: CARD_W[k] }}
-            title={t('新建一张「{k}」卡片', { k: kindLabel(k) })}
+            style={{ left: lanes.xs[ty.id], top: lanes.top, width: cardW(ty.id), ['--tc' as string]: ty.color }}
+            title={t('点击新建「{k}」卡片；双击或右键修改类型', { k: ty.name })}
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={async () => {
-              const ys = [...boxes.values()].filter((b) => b.card.kind === k);
-              const spot = await freeSpot(netId, k, { x: lanes.xs[k], y: ys.length ? Math.max(...ys.map((b) => b.y + b.h)) + GRID * 2 : lanes.top + 120 });
-              await newCardAt(k, spot.x, spot.y);
+            onDoubleClick={async (e) => { e.stopPropagation(); const v = await askText(t('类型名称'), ty.name); if (v) updateType(ty.id, { name: v }); }}
+            onContextMenu={(e) => typeMenu(e, ty.id)}
+            onClick={async (e) => {
+              if (e.detail > 1) return;
+              const ys = [...boxes.values()].filter((b) => b.card.kind === ty.id);
+              const spot = await freeSpot(netId, ty.id, { x: lanes.xs[ty.id], y: ys.length ? Math.max(...ys.map((b) => b.y + b.h)) + GRID * 2 : lanes.top + 120 });
+              await newCardAt(ty.id, spot.x, spot.y);
             }}
           >
-            {kindLabel(k)} <span>{({ source: 'Source', concept: 'Understanding', output: 'Output' } as const)[k]}</span> <b>＋</b>
+            <i />{ty.name}{ty.list ? <span>{t('列表')}</span> : null} <b>＋</b>
           </div>
         ))}
+        <div className="gb-lane add" style={{ left: lanes.end, top: lanes.top }} title={t('新建一个卡片类型（一列）')} onPointerDown={(e) => e.stopPropagation()} onClick={async () => { const v = await askText(t('新的卡片类型'), '', t('例如：理解、问题、方法、输出')); if (v) addType(v); }}>
+          ＋ {t('类型')}
+        </div>
 
         <svg className="gb-svg">
           <defs>

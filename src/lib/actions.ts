@@ -361,6 +361,7 @@ export async function exportBackup(includeFiles: boolean): Promise<Blob> {
     boardEdges: await db.boardEdges.toArray(),
     cards: await db.cards.toArray(),
     cardLinks: await db.cardLinks.toArray(),
+    cardTypes: await db.cardTypes.toArray(),
     files: includeFiles
       ? (
           await Promise.all(
@@ -393,6 +394,7 @@ export async function importBackup(text: string) {
     await db.boardEdges.bulkPut(d.boardEdges ?? []);
     await db.cards.bulkPut(d.cards ?? []);
     await db.cardLinks.bulkPut(d.cardLinks ?? []);
+    await db.cardTypes.bulkPut(d.cardTypes ?? []);
   });
   for (const f of d.files ?? []) await savePdf(f.paperId, await base64ToBlob(f.data).arrayBuffer());
 }

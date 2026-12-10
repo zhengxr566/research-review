@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { db, type CardKind } from '../db';
-import { boardMarkdown, createCard, freeSpot, KINDS, kindLabel, placeCard, removeFromBoard } from '../lib/cards';
+import { boardMarkdown, createCard, freeSpot, kindLabel, placeCard, removeFromBoard } from '../lib/cards';
+import { useCardTypes } from '../lib/cardTypes';
 import { ensureNets, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
 import { useMenu, useStore } from '../store';
 import GridBoard from './GridBoard';
@@ -17,8 +18,12 @@ type Mode = 'table' | 'split' | 'board';
 export default function CardView({ focus, nonce, dataset }: { focus?: string; nonce?: number; dataset?: boolean }) {
   const openPaper = useStore((s) => s.openPaper);
   const setStatus = useStore((s) => s.setStatus);
+  const wide = useStore((s) => s.wide);
+  const setWide = useStore((s) => s.setWide);
   const showMenu = useMenu((s) => s.show);
   const allCards = useLiveQuery(() => db.cards.toArray(), []) ?? [];
+  const types = useCardTypes((s) => s.types);
+  const KINDS = types.map((x) => x.id);
   const links = useLiveQuery(() => db.cardLinks.toArray(), []) ?? [];
   const placedAll = useLiveQuery(() => db.boardCards.toArray(), []) ?? [];
   const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
@@ -41,7 +46,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
     return m;
   }, [placedAll, nets]);
 
-  const [modeState, setModeState] = useState<Mode>(() => (['table', 'split', 'board'].includes(localStorage.getItem('rr.cMode') ?? '') ? (localStorage.getItem('rr.cMode') as Mode) : 'split'));
+  const [modeState, setModeState] = useState<Mode>(() => (['table', 'split', 'board'].includes(localStorage.getItem('rr.cMode') ?? '') ? (localStorage.getItem('rr.cMode') as Mode) : 'board'));
   const mode: Mode = dataset ? 'table' : modeState;
   const setMode = (m: Mode) => (localStorage.setItem('rr.cMode', m), setModeState(m));
   const [scopeAll, setScopeAll] = useState(() => localStorage.getItem('rr.cScope') === 'all');
@@ -94,12 +99,12 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
       { divider: true, label: '' },
       { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(curNet.id, curNet.name) },
     ]);
-  const newMenu = (e: React.MouseEvent) => showMenu(e, KINDS.map((k) => ({ label: t('新建「{k}」卡片', { k: kindLabel(k) }), onClick: () => newCard(k) })));
+  const newMenu = (e: React.MouseEvent) => showMenu(e, KINDS.map((k: string) => ({ label: t('新建「{k}」卡片', { k: kindLabel(k) }), onClick: () => newCard(k) })));
 
   const sel = selected ? cards.get(selected) : undefined;
 
   return (
-    <div className="qv">
+    <div className={'qv cards' + (mode !== 'table' ? ' floating' : '')}>
       <div className="qv-main">
         <div className="toolbar">
           {dataset ? (
@@ -121,6 +126,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
           )}
           <span className="muted small">{dataset ? t('{n} 张卡片', { n: allCards.length }) : t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
           <div className="spacer" />
+          <button className={wide ? 'on' : ''} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
           <div className="search-box"><Icon name="search" size={14} /><input className="search" placeholder={t('筛选卡片…')} value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
           {!dataset && (
             <button
@@ -143,8 +149,8 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
                 <button className={scopeAll ? 'on' : ''} onClick={() => (setScopeAll(true), localStorage.setItem('rr.cScope', 'all'))}>{t('全部卡片')}</button>
               </span>
             )}
-            {(['', ...KINDS] as const).map((k) => (
-              <button key={k} className={'ct-kindbtn ' + k + (kindFilter === k ? ' on' : '')} onClick={() => setKindFilter(k)}>{k ? kindLabel(k) : t('全部类型')}</button>
+            {['', ...KINDS].map((k) => (
+              <button key={k} className={'ct-kindbtn' + (kindFilter === k ? ' on' : '')} style={k ? { ['--tc' as string]: types.find((x) => x.id === k)?.color } : undefined} onClick={() => setKindFilter(k)}>{k ? <><i />{kindLabel(k)}</> : t('全部类型')}</button>
             ))}
             {boardVisible && <span className="muted">{t('把行拖到右边白板上即可放入')}</span>}
           </div>
@@ -159,7 +165,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
           {boardVisible && <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={setSelected} onOpenPdf={openPdf} focusNonce={focusNonce} filter={filter} />}
         </div>
       </div>
-      {panelHidden ? (
+      {mode !== 'table' && !sel ? null : panelHidden ? (
         <aside key="rail" className="qv-rail" onClick={() => setPanelHidden(false)} title={t('展开侧栏')}>
           <button className="mini"><Icon name="chevronLeft" size={14} /></button>
           <span className="qv-rail-label">{sel ? sel.title || kindLabel(sel.kind) : t('卡片详情')}</span>

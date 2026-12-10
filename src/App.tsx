@@ -14,6 +14,7 @@ import TopicView from './components/TopicView';
 import RecommendView from './components/RecommendView';
 import CardView from './components/CardView';
 import { migrateQuestions } from './lib/cards';
+import { ensureTypes, startCardTypes } from './lib/cardTypes';
 import Icon from './components/Icon';
 import { t, useLang } from './i18n';
 
@@ -128,7 +129,7 @@ function ContextMenu() {
 }
 
 export default function App() {
-  const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus } = useStore();
+  const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus, wide } = useStore();
   const showMenu = useMenu((s) => s.show);
   const { lang, setLang } = useLang();
   const tabPapers = useLiveQuery(() => db.papers.where('id').anyOf(tabs).toArray(), [tabs.join()]) ?? [];
@@ -136,7 +137,10 @@ export default function App() {
   const [libDir, setLibDir] = useState('');
   // research questions are now cards: convert once (also picks up questions synced from a device not yet updated)
   useEffect(() => {
-    migrateQuestions().catch((e) => console.error('card migration', e));
+    startCardTypes();
+    migrateQuestions()
+      .then(() => ensureTypes())
+      .catch((e) => console.error('card migration', e));
   }, []);
   const sync = useSync();
   const [showSync, setShowSync] = useState(false);
@@ -252,7 +256,7 @@ export default function App() {
       </header>
       <div className="body">
         <div className="main-area" style={{ display: activeTab === 'main' ? 'flex' : 'none' }}>
-          <Sidebar />
+          {!(wide && view.kind === 'questions') && <Sidebar />}
           <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : <TopicView topicId={view.topicId} />}</main>
         </div>
         {tabs.map((id) => (

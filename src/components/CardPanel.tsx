@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Card, CardLink, Paper } from '../db';
-import { addRow, deleteCard, deleteLink, deleteRow, KINDS, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
+import { useCardTypes } from '../lib/cardTypes';
+import { addRow, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
 import { confirmDialog } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -35,13 +36,15 @@ export default function CardPanel({
   onPlace: () => void;
   onRemoveFromBoard: () => void;
 }) {
+  const types = useCardTypes((s) => s.types);
+  const KINDS = types.map((x) => x.id);
   const [paperQuery, setPaperQuery] = useState('');
   const [target, setTarget] = useState('');
   const c = card;
   const p = c.paperId ? paperMap.get(c.paperId) : undefined;
   const inc = links.filter((l) => l.to === c.id && cards.has(l.from));
   const outg = links.filter((l) => l.from === c.id && cards.has(l.to));
-  const name = (id: string) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? 'concept');
+  const name = (id: string) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? '');
   const rowText = (cardId: string, rowId?: string) => (rowId ? cards.get(cardId)?.rows.find((r) => r.id === rowId)?.text : undefined);
   const hits = paperQuery.trim()
     ? [...paperMap.values()].filter((x) => (x.title + ' ' + x.authors.join(' ') + ' ' + (x.year ?? '')).toLowerCase().includes(paperQuery.trim().toLowerCase())).slice(0, 8)
@@ -66,7 +69,7 @@ export default function CardPanel({
   return (
     <div className="qv-panel-body cp">
       <div className="seg cp-kinds">
-        {KINDS.map((k) => <button key={k} className={c.kind === k ? 'on' : ''} onClick={() => updateCard(c.id, { kind: k })}>{kindLabel(k)}</button>)}
+        {types.map((ty) => <button key={ty.id} className={c.kind === ty.id ? 'on' : ''} style={c.kind === ty.id ? { background: ty.color, borderColor: ty.color, color: '#fff' } : undefined} onClick={() => updateCard(c.id, { kind: ty.id })}>{ty.name}</button>)}
       </div>
       <Field key={'t' + c.id} className="cp-title" value={c.title} placeholder={t('标题')} onSave={(v) => updateCard(c.id, { title: v.trim() })} />
 
@@ -94,7 +97,7 @@ export default function CardPanel({
         </div>
       )}
 
-      {c.kind !== 'output' && (
+      {(
         <div className="field">
           <span>{t('条目')} {c.rows.length || ''}</span>
           {c.rows.map((r, i) => (

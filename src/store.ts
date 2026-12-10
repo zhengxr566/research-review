@@ -32,6 +32,8 @@ interface State {
   setSelected: (ids: string[]) => void;
   setStatus: (s: string) => void;
   qNet: string; // research-question network shown in the question view
+  wide: boolean; // card view: app sidebar hidden so the whiteboard gets the whole width
+  setWide: (v: boolean) => void;
   setQNet: (id: string) => void;
 }
 
@@ -43,6 +45,8 @@ export const useStore = create<State>((set) => ({
   jump: null,
   status: '',
   qNet: localStorage.getItem('rr.qNet') || 'default',
+  wide: localStorage.getItem('rr.wide') === '1',
+  setWide: (wide) => (localStorage.setItem('rr.wide', wide ? '1' : '0'), set({ wide })),
   setQNet: (qNet) => (localStorage.setItem('rr.qNet', qNet), set({ qNet })),
   setView: (view) => set({ view, activeTab: 'main' }),
   openPaper: (id, page, annotationId) =>

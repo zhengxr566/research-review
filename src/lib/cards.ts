@@ -4,13 +4,15 @@ import { db, type BoardCard, type Card, type CardKind, type CardLink, type Paper
 import { authorShort } from './citation';
 import { cardId as boardId } from './board';
 import { t } from '../i18n';
+import { kinds, typeOf } from './cardTypes';
 
-export const KINDS: CardKind[] = ['source', 'concept', 'output'];
-export const kindLabel = (k: CardKind) => ({ source: t('来源'), concept: t('理解'), output: t('输出') })[k];
+export { kinds, defaultKind } from './cardTypes';
+export const kindLabel = (k: CardKind) => typeOf(k).name;
+export const isList = (k: CardKind) => !!typeOf(k).list;
 
 export const GRID = 20;
 export const snap = (v: number) => Math.round(v / GRID) * GRID;
-export const CARD_W: Record<CardKind, number> = { source: 200, concept: 240, output: 220 };
+export const cardW = (k: CardKind) => (k === 'source' ? 200 : 220);
 
 export const paperLabel = (p: Paper) => `${authorShort(p)} ${p.year ?? ''}`.trim();
 export const sourceIdFor = (paperId: string) => 'p-' + paperId;
@@ -121,7 +123,7 @@ export async function freeSpot(netId: string, kind: CardKind, near?: { x: number
   const onBoard = placed.filter((b) => cards.has(b.ref.slice(2)));
   const rects = onBoard.map((b) => {
     const c = cards.get(b.ref.slice(2))!;
-    return { x: b.x, y: b.y, w: CARD_W[c.kind], h: 60 + Math.max(c.rows.length, c.kind === 'concept' ? 1 : 4) * 30 };
+    return { x: b.x, y: b.y, w: cardW(c.kind), h: 60 + Math.max(c.rows.length, c.kind === 'source' || isList(c.kind) ? 4 : 1) * 30 };
   });
   let x: number, y: number;
   if (near) ({ x, y } = near);
@@ -131,13 +133,13 @@ export async function freeSpot(netId: string, kind: CardKind, near?: { x: number
     x = laneX;
     y = same.length ? Math.max(...same.map((b) => b.y)) : 0;
   }
-  const w = CARD_W[kind],
+  const w = cardW(kind),
     h = 120;
   const free = (x: number, y: number) => rects.every((r) => x + w + 20 <= r.x || x >= r.x + r.w + 20 || y + h + 20 <= r.y || y >= r.y + r.h + 20);
   for (let i = 0; i < 200 && !free(x, y); i++) y += GRID;
   return { x: snap(x), y: snap(y) };
 }
-export const laneDefault = (k: CardKind) => ({ source: 0, concept: 520, output: 1120 })[k];
+export const laneDefault = (k: CardKind) => Math.max(0, kinds().indexOf(k)) * 420;
 
 /** attach a paper to an understanding card: the excerpt becomes a row of that card, fed by the paper's source card */
 export async function attachPaper(paper: Paper, targetId: string, excerpt = '', page?: number, tone?: 'refutes') {
@@ -179,16 +181,16 @@ export async function boardMarkdown(netId: string) {
     }
     if (c.rows.length) out.push('');
   };
-  const outputs = cards.filter((c) => c.kind === 'output');
+  const outputs = cards.filter((c) => isList(c.kind));
   const used = new Set<string>();
   for (const o of outputs) {
     out.push(`# ${o.title || t('（无标题）')}`, '');
     for (const l of links.filter((l) => l.to === o.id)) {
       const c = byId.get(l.from);
-      if (c && c.kind === 'concept') (concept(c, 2), used.add(c.id));
+      if (c && c.kind !== 'source' && !isList(c.kind)) (concept(c, 2), used.add(c.id));
     }
   }
-  const rest = cards.filter((c) => c.kind === 'concept' && !used.has(c.id));
+  const rest = cards.filter((c) => c.kind !== 'source' && !isList(c.kind) && !used.has(c.id));
   if (rest.length && outputs.length) out.push(`# ${t('其他理解')}`, '');
   for (const c of rest) concept(c, outputs.length ? 2 : 2);
   return out.join('\n');
@@ -259,10 +261,10 @@ export async function migrateQuestions() {
         ln = { s: y0, c: y0 };
       }
       const id = boardId(net, ref('q-' + q.id));
-      if (!placed.has(id)) (place.push({ id, netId: net, ref: ref('q-' + q.id), x: laneDefault('concept'), y: ln.c, createdAt: now }), placed.add(id), (ln.c += 60 + 30 * Math.max(1, cards.get('q-' + q.id)!.rows.length) + 40));
+      if (!placed.has(id)) (place.push({ id, netId: net, ref: ref('q-' + q.id), x: 420, y: ln.c, createdAt: now }), placed.add(id), (ln.c += 60 + 30 * Math.max(1, cards.get('q-' + q.id)!.rows.length) + 40));
       for (const l of links.filter((l) => l.to === 'q-' + q.id && l.from.startsWith('p-'))) {
         const sid = boardId(net, ref(l.from));
-        if (!placed.has(sid)) (place.push({ id: sid, netId: net, ref: ref(l.from), x: laneDefault('source'), y: ln.s, createdAt: now }), placed.add(sid), (ln.s += 200));
+        if (!placed.has(sid)) (place.push({ id: sid, netId: net, ref: ref(l.from), x: 0, y: ln.s, createdAt: now }), placed.add(sid), (ln.s += 200));
       }
       lane.set(net, ln);
     }

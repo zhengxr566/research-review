@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { db } from '../db';
-import { attachPaper, createCard, deleteLink, freeSpot, KINDS, kindLabel, placeCard, sourceIdFor, updateLink } from '../lib/cards';
+import { attachPaper, createCard, defaultKind, deleteLink, freeSpot, kindLabel, placeCard, sourceIdFor, updateLink } from '../lib/cards';
+import { useCardTypes } from '../lib/cardTypes';
 import { useStore } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -24,6 +25,8 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
   const src = sourceIdFor(paperId);
   const out = useLiveQuery(() => db.cardLinks.where('from').equals(src).toArray(), [src]) ?? [];
   const cards = useLiveQuery(() => db.cards.toArray(), []) ?? [];
+  const types = useCardTypes((s) => s.types);
+  const KINDS = types.map((x) => x.id);
   const [target, setTarget] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [excerpt, setExcerpt] = useState('');
@@ -47,8 +50,8 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
     let id = choice;
     if (choice === NEW) {
       if (!newTitle.trim()) return;
-      id = await createCard('concept', newTitle.trim());
-      const s = await freeSpot(qNet, 'concept');
+      id = await createCard(defaultKind(), newTitle.trim());
+      const s = await freeSpot(qNet, defaultKind());
       await placeCard(qNet, id, s.x, s.y);
     }
     if (!id) return;
@@ -76,7 +79,7 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
           if (!c) return null;
           const row = l.toRow ? c.rows.find((r) => r.id === l.toRow) : undefined;
           return (
-            <div key={l.id} className={'pq-card pc ' + c.kind} style={{ borderLeftColor: l.tone === 'refutes' ? '#dc2626' : undefined }}>
+            <div key={l.id} className={'pq-card pc'} style={{ borderLeftColor: l.tone === 'refutes' ? '#dc2626' : undefined }}>
               <div className="pq-path">{kindLabel(c.kind)}</div>
               <div className="pq-q" onClick={() => show(c.id)} title={t('在卡片网络中查看')}>{c.title || t('（无标题）')}</div>
               {row && <div className="pc-row">“{row.text}”</div>}
@@ -95,7 +98,7 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
           <div className="pq-form-title">{t('加入卡片')}</div>
           <select value={choice} onChange={(e) => setTarget(e.target.value)}>
             {targets.length > 0 && <option value="" disabled>{t('选择卡片…')}</option>}
-            {(['concept', 'output'] as const).map((k) => {
+            {KINDS.filter((k) => k !== 'source').map((k) => {
               const ts = targets.filter((c) => c.kind === k);
               return ts.length ? (
                 <optgroup key={k} label={kindLabel(k)}>
@@ -103,7 +106,7 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
                 </optgroup>
               ) : null;
             })}
-            <option value={NEW}>{t('＋ 新的理解卡片…')}</option>
+            <option value={NEW}>{t('＋ 新卡片…')}</option>
           </select>
           {choice === NEW && <input autoFocus value={newTitle} placeholder={t('卡片标题，例如：街路景观的连续性')} onChange={(e) => setNewTitle(e.target.value)} />}
           <textarea rows={3} value={excerpt} placeholder={t('摘录或结论（成为卡片的一条；可留空）')} onChange={(e) => setExcerpt(e.target.value)} />

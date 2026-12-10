@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, libraryFolder } from '../lib/storage';
 import { useMemo, useRef, useState } from 'react';
 import { db, type Paper } from '../db';
-import { attachPaper, createCard, freeSpot, kindLabel, placeCard } from '../lib/cards';
+import { attachPaper, createCard, defaultKind, freeSpot, kindLabel, placeCard } from '../lib/cards';
 import {
   addManualPaper,
   addPapersToCollection,
@@ -227,8 +227,8 @@ export default function LibraryView() {
           const r = await askForm(
             ids.length > 1 ? t('把 {n} 篇论文连到卡片', { n: ids.length }) : t('加入卡片'),
             [
-              { key: 'c', label: t('卡片'), type: 'select', value: targets[0]?.id ?? '__new__', options: [...targets.map((c) => ({ value: c.id, label: `[${kindLabel(c.kind)}] ${c.title || t('（无标题）')}` })), { value: '__new__', label: t('＋ 新的理解卡片（在下面填写）') }] },
-              { key: 'text', label: t('新卡片标题（选了「新的理解卡片」时填写）'), placeholder: t('卡片标题，例如：街路景观的连续性') },
+              { key: 'c', label: t('卡片'), type: 'select', value: targets[0]?.id ?? '__new__', options: [...targets.map((c) => ({ value: c.id, label: `[${kindLabel(c.kind)}] ${c.title || t('（无标题）')}` })), { value: '__new__', label: t('＋ 新卡片（在下面填写）') }] },
+              { key: 'text', label: t('新卡片标题（选了「新卡片」时填写）'), placeholder: t('卡片标题，例如：街路景观的连续性') },
             ],
             t('添加'),
           );
@@ -236,9 +236,9 @@ export default function LibraryView() {
           let cid = r.c;
           if (cid === '__new__') {
             if (!r.text?.trim()) return;
-            cid = await createCard('concept', r.text.trim());
+            cid = await createCard(defaultKind(), r.text.trim());
             const net = useStore.getState().qNet;
-            const s = await freeSpot(net, 'concept');
+            const s = await freeSpot(net, defaultKind());
             await placeCard(net, cid, s.x, s.y);
           }
           for (const id of ids) {

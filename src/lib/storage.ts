@@ -27,7 +27,7 @@ const lib: DesktopLib | undefined = (window as unknown as { desktop?: { lib?: De
 export const isDesktop = !!lib;
 export const isWeb = !lib;
 
-export const MIRRORED_TABLES = ['papers', 'collections', 'annotations', 'topicFolders', 'topics', 'topicItems', 'topicDocs', 'recommendations', 'questions', 'questionLinks', 'questionNets', 'boardCards', 'boardEdges', 'cards', 'cardLinks'] as const;
+export const MIRRORED_TABLES = ['papers', 'collections', 'annotations', 'topicFolders', 'topics', 'topicItems', 'topicDocs', 'recommendations', 'questions', 'questionLinks', 'questionNets', 'boardCards', 'boardEdges', 'cards', 'cardLinks', 'cardTypes'] as const;
 const PK: Record<string, string> = Object.fromEntries(MIRRORED_TABLES.map((t) => [t, 'id']));
 
 // =====================================================================================

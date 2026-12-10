@@ -125,7 +125,17 @@ export interface ResearchQuestion {
   y?: number;
 }
 
-export type CardKind = 'source' | 'concept' | 'output';
+/** id of a card type ('source' = library papers; the others are defined by the user) */
+export type CardKind = string;
+
+/** a user-defined card type: one column of a card network */
+export interface CardType {
+  id: string;
+  name: string;
+  color: string;
+  order: number;
+  list?: boolean; // its cards list the cards connected into them as bullets (e.g. an article outline)
+}
 
 /** one slot of a card: a point, an excerpt, a finding */
 export interface CardRow {
@@ -255,6 +265,7 @@ class RRDatabase extends Dexie {
   boardEdges!: Table<BoardEdge, string>;
   cards!: Table<Card, string>;
   cardLinks!: Table<CardLink, string>;
+  cardTypes!: Table<CardType, string>;
 
   constructor() {
     super('research-review');
@@ -273,6 +284,7 @@ class RRDatabase extends Dexie {
     this.version(4).stores({ questionNets: 'id' });
     this.version(5).stores({ boardCards: 'id, netId', boardEdges: 'id, netId' });
     this.version(6).stores({ cards: 'id, kind, paperId', cardLinks: 'id, from, to' });
+    this.version(7).stores({ cardTypes: 'id' });
   }
 }
 
