@@ -16,7 +16,7 @@ export default function PanelResizer({ storageKey, edge, min = 220, max = 720 }:
     if (panel && w) panel.style.width = Math.min(max, Math.max(min, w)) + 'px';
   }, [storageKey, min, max]);
 
-  const onMouseDown = (e: React.MouseEvent) => {
+  const onPointerDown = (e: React.PointerEvent) => {
     const panel = ref.current?.parentElement;
     if (!panel) return;
     e.preventDefault();
@@ -24,20 +24,20 @@ export default function PanelResizer({ storageKey, edge, min = 220, max = 720 }:
     const w0 = panel.getBoundingClientRect().width;
     setDragging(true);
     document.body.classList.add('col-resizing');
-    const move = (ev: MouseEvent) => {
+    const move = (ev: PointerEvent) => {
       const dx = ev.clientX - x0;
       const w = Math.min(max, Math.max(min, Math.round(edge === 'left' ? w0 - dx : w0 + dx)));
       panel.style.width = w + 'px';
     };
     const up = () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
       document.body.classList.remove('col-resizing');
       setDragging(false);
       localStorage.setItem(storageKey, String(Math.round(panel.getBoundingClientRect().width)));
     };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
   };
 
   const reset = () => {
@@ -47,5 +47,5 @@ export default function PanelResizer({ storageKey, edge, min = 220, max = 720 }:
     localStorage.removeItem(storageKey);
   };
 
-  return <div ref={ref} className={'panel-resize ' + edge + (dragging ? ' on' : '')} title={t('拖动调整宽度，双击恢复')} onMouseDown={onMouseDown} onDoubleClick={reset} />;
+  return <div ref={ref} className={'panel-resize ' + edge + (dragging ? ' on' : '')} title={t('拖动调整宽度，双击恢复')} onPointerDown={onPointerDown} onDoubleClick={reset} />;
 }

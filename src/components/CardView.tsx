@@ -165,9 +165,14 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
             <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={pickOnBoard} onOpenPdf={openPdf} focusNonce={focusNonce} filter={filter} />
           </div>
         </div>
+        {!dockOpen && (
+          <div className="qv-rail dock-rail" title={t('展开右侧面板')} onClick={() => showTab(tab)}>
+            <Icon name="chevronLeft" size={14} />
+          </div>
+        )}
         {dockOpen && (
           <aside className={'cv-dock' + (pinned ? ' pinned' : '')}>
-            {pinned && <PanelResizer storageKey="rr.w.dock" edge="left" min={280} max={900} />}
+            <PanelResizer storageKey="rr.w.dock" edge="left" min={200} max={900} />
             <div className="cv-dock-tabs">
               <button className={tab === 'lib' ? 'on' : ''} onClick={() => showTab('lib')}>{t('卡片库')}</button>
               <button className={tab === 'detail' ? 'on' : ''} onClick={() => showTab('detail')}>{t('卡片详情')}</button>

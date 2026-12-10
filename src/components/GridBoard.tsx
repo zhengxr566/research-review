@@ -38,6 +38,17 @@ const ARROWS: ['fwd' | 'back' | 'both' | 'none', string, string][] = [
   ['none', '—', '无箭头'],
 ];
 
+const HELP = () => [
+  t('滚轮：缩放　Shift+滚轮 / 触控板：平移'),
+  t('拖动空白处：平移　双指：缩放'),
+  t('双击空白处：新建卡片'),
+  t('拖卡片右侧圆点：连线'),
+  t('Shift+拖动：框选注释'),
+  t('方向键：移动选中卡片（Shift 一次 5 格）'),
+  t('Delete：删除选中连线 / 从白板移除卡片'),
+  t('Ctrl+Z：撤销　F：显示全部　0：100%　+ / -：缩放'),
+];
+
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 /** line styles: from a source dashed in the source colour, into a list card dashed grey, between cards solid; red = refutes */
@@ -149,7 +160,7 @@ export default function GridBoard({
         setBendDrag({ id: l.id, v });
       },
       async (_ev, moved) => {
-        if (moved && v !== undefined) await updateLink(l.id, { bends: { ...(l.bends ?? {}), [netId]: v } });
+        if (moved && v !== undefined) await setLink(l.id, { bends: { ...(l.bends ?? {}), [netId]: v } });
         setBendDrag(null);
       },
     );
@@ -169,7 +180,7 @@ export default function GridBoard({
         setSizeDrag({ id: (b as Box).card ? b.id : recId, ...last });
       },
       async (_ev, moved) => {
-        if (moved) await db.boardCards.update(recId, last);
+        if (moved) (await remember('boardCards', [recId]), await db.boardCards.update(recId, last));
         setSizeDrag(null);
       },
     );
@@ -186,6 +197,7 @@ export default function GridBoard({
         if (moved && (d.dx || d.dy)) {
           const f = placed?.find((x) => x.id === id);
           const inside = [...inFrame].filter(([, fid]) => fid === id).map(([cid]) => cid);
+          await remember('boardCards', [id, ...inside.map((cid) => netId + '|c:' + cid)]);
           await db.transaction('rw', db.boardCards, async () => {
             if (f) await db.boardCards.update(id, { x: f.x + d.dx, y: f.y + d.dy });
             for (const cid of inside) {
@@ -204,7 +216,7 @@ export default function GridBoard({
     showMenu(e, [
       { label: t('编辑注释'), onClick: () => setEditFrame(id) },
       { divider: true, label: '' },
-      { label: t('删除注释框（卡片保留）'), danger: true, onClick: () => db.boardCards.delete(id) },
+      { label: t('删除注释框（卡片保留）'), danger: true, onClick: async () => (await remember('boardCards', [id]), db.boardCards.delete(id)) },
     ]);
   };
   const renderFrame = (f: { id: string; x: number; y: number; w?: number; h?: number; text?: string }) => (
@@ -219,6 +231,25 @@ export default function GridBoard({
       <span className="gb-frame-size" onPointerDown={(e) => sizeDown(e, { id: f.id, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }, f.id)} />
     </div>
   );
+
+  // ---- undo: every board change first remembers the records it touches ----
+  const undoStack = useRef<(() => Promise<unknown>)[]>([]);
+  const remember = async (table: 'boardCards' | 'cardLinks', ids: string[]) => {
+    const tbl = db[table] as unknown as { bulkGet: (k: string[]) => Promise<unknown[]>; put: (r: unknown) => Promise<unknown>; delete: (k: string) => Promise<unknown> };
+    const old = await tbl.bulkGet(ids);
+    undoStack.current.push(() => db.transaction('rw', db[table], () => Promise.all(ids.map((id, i) => (old[i] ? tbl.put(old[i]) : tbl.delete(id))))));
+    if (undoStack.current.length > 60) undoStack.current.shift();
+  };
+  const undo = async () => {
+    const fn = undoStack.current.pop();
+    const st = useStore.getState();
+    if (!fn) return st.setStatus(t('没有可撤销的操作')), setTimeout(() => st.setStatus(''), 1500);
+    await fn();
+    st.setStatus(t('已撤销')), setTimeout(() => st.setStatus(''), 1500);
+  };
+  const dropLink = async (id: string) => (await remember('cardLinks', [id]), deleteLink(id));
+  const setLink = async (id: string, ch: Partial<CardLink>) => (await remember('cardLinks', [id]), updateLink(id, ch));
+  const unplace = async (cardId: string) => (await remember('boardCards', [netId + '|c:' + cardId]), removeFromBoard(netId, cardId));
 
   // ---- view ----
   const fit = () => {
@@ -277,15 +308,57 @@ export default function GridBoard({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  // two fingers on the board: pinch to zoom, move to pan
+  const pinch = useRef<{ d: number; wx: number; wy: number; k: number } | null>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  useEffect(() => {
+    const el = wrapRef.current!;
+    const pts = touches.current;
+    const state = () => {
+      const [a, b] = [...pts.values()];
+      const r = el.getBoundingClientRect();
+      return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
+    };
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) {
+        const n = state(), v = viewRef.current;
+        pinch.current = { d: n.d || 1, wx: (n.mx - v.x) / v.k, wy: (n.my - v.y) / v.k, k: v.k }; // the world point under the fingers stays put
+        setDragPos(null), setConnect(null), setMarquee(null);
+      }
+    };
+    const move = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = pinch.current;
+      if (!p || pts.size < 2) return;
+      const n = state();
+      const k = Math.min(2, Math.max(0.15, p.k * (n.d / p.d)));
+      setView({ k, x: n.mx - p.wx * k, y: n.my - p.wy * k });
+    };
+    const up = (e: PointerEvent) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch.current = null;
+    };
+    el.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => (el.removeEventListener('pointerdown', down, true), window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up), window.removeEventListener('pointercancel', up));
+  }, []);
+
   const track = (e: React.PointerEvent, move: (ev: PointerEvent) => void, up: (ev: PointerEvent, moved: boolean) => void) => {
     const sx = e.clientX,
       sy = e.clientY;
     let moved = false;
     const mv = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId || pinch.current) return;
       if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true;
       if (moved) move(ev);
     };
     const u = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
       window.removeEventListener('pointermove', mv);
       window.removeEventListener('pointerup', u);
       up(ev, moved);
@@ -364,7 +437,7 @@ export default function GridBoard({
         setDragPos({ id: b.id, ...last });
       },
       async (_ev, moved) => {
-        if (moved) await savePositions(netId, [{ ref: 'c:' + b.id, ...last }]);
+        if (moved) (await remember('boardCards', [b.ref]), await savePositions(netId, [{ ref: 'c:' + b.id, ...last }]));
         setDragPos(null);
       },
     );
@@ -418,11 +491,11 @@ export default function GridBoard({
     const items: MenuItem[] = [
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
       ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
-      ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: () => db.boardCards.update(b.ref, { w: undefined, h: undefined }) }] : []),
+      ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),
       { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },
       ...(c.paperId && paperMap.get(c.paperId)?.hasFile ? [{ label: t('阅读 PDF'), onClick: () => onOpenPdf(c.paperId!) }] : []),
       { divider: true, label: '' },
-      { label: t('从这个网络移除（卡片保留在数据集）'), onClick: () => (removeFromBoard(netId, c.id), onSelect(null)) },
+      { label: t('从这个网络移除（卡片保留在数据集）'), onClick: () => (unplace(c.id), onSelect(null)) },
     ];
     showMenu(e, items);
   };
@@ -444,22 +517,37 @@ export default function GridBoard({
     setSelLink(l.id);
     showMenu(e, [
       { label: t('编辑连线文字…'), onClick: () => editLabel(l) },
-      { label: t('箭头方向'), submenu: ARROWS.map(([v, s, n]) => ({ label: ((l.arrow ?? 'fwd') === v ? '✓ ' : '　') + s + '  ' + t(n), onClick: () => updateLink(l.id, { arrow: v === 'fwd' ? undefined : v }) })) },
-      { label: l.tone === 'refutes' ? t('取消「反驳 / 质疑」') : t('标为反驳 / 质疑（红线）'), onClick: () => updateLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' }) },
+      { label: t('箭头方向'), submenu: ARROWS.map(([v, s, n]) => ({ label: ((l.arrow ?? 'fwd') === v ? '✓ ' : '　') + s + '  ' + t(n), onClick: () => setLink(l.id, { arrow: v === 'fwd' ? undefined : v }) })) },
+      { label: l.tone === 'refutes' ? t('取消「反驳 / 质疑」') : t('标为反驳 / 质疑（红线）'), onClick: () => setLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' }) },
       { divider: true, label: '' },
-      { label: t('删除连线'), danger: true, onClick: () => deleteLink(l.id) },
+      { label: t('删除连线'), danger: true, onClick: () => dropLink(l.id) },
     ]);
   };
   const editLabel = async (l: CardLink) => {
     const v = await askText(t('连线文字'), l.label, t('例如：导致、对比、例子'));
-    if (v !== null) updateLink(l.id, { label: v });
+    if (v !== null) setLink(l.id, { label: v });
   };
 
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('textarea, input')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') return void (e.preventDefault(), undo());
+    if (mod) return;
+    if (e.key === '+' || e.key === '=') return void zoomCenter(1.2);
+    if (e.key === '-' || e.key === '_') return void zoomCenter(1 / 1.2);
+    if (e.key === '0') return void zoomAt(1, (wrapRef.current?.clientWidth ?? 0) / 2, (wrapRef.current?.clientHeight ?? 0) / 2);
+    if (e.key === 'f' || e.key === 'F') return void fit();
+    if (e.key.startsWith('Arrow') && selected && boxes.has(selected)) {
+      e.preventDefault();
+      const b = boxes.get(selected)!;
+      const st = GRID * (e.shiftKey ? 5 : 1);
+      const dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, dy = e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0;
+      void remember('boardCards', [b.ref]).then(() => savePositions(netId, [{ ref: 'c:' + b.id, x: b.x + dx, y: b.y + dy }]));
+      return;
+    }
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (selLink) (deleteLink(selLink), setSelLink(null));
-      else if (selected && boxes.has(selected)) (removeFromBoard(netId, selected), onSelect(null));
+      if (selLink) (dropLink(selLink), setSelLink(null));
+      else if (selected && boxes.has(selected)) (unplace(selected), onSelect(null));
     } else if (e.key === 'Escape') (onSelect(null), setSelLink(null));
     else if (e.key === 'Enter' && selected && boxes.has(selected)) (e.preventDefault(), setEditing({ card: selected }));
   };
@@ -659,7 +747,7 @@ export default function GridBoard({
           selLink === l.id ? (
             <div key={'lb' + l.id} className="gb-linkbar" style={{ left: mid.x, top: mid.y + (l.label ? 16 : 10) }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
               {ARROWS.map(([v, s, n]) => (
-                <button key={v} className={(l.arrow ?? 'fwd') === v ? 'on' : ''} title={t(n)} onClick={() => updateLink(l.id, { arrow: v === 'fwd' ? undefined : v })}>
+                <button key={v} className={(l.arrow ?? 'fwd') === v ? 'on' : ''} title={t(n)} onClick={() => setLink(l.id, { arrow: v === 'fwd' ? undefined : v })}>
                   {s}
                 </button>
               ))}
@@ -667,10 +755,10 @@ export default function GridBoard({
               <button title={t('编辑连线文字…')} onClick={() => editLabel(l)}>
                 {l.label ? t('改文字') : t('＋文字')}
               </button>
-              <button className={l.tone === 'refutes' ? 'on red' : ''} title={t('标为反驳 / 质疑（红线）')} onClick={() => updateLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' })}>
+              <button className={l.tone === 'refutes' ? 'on red' : ''} title={t('标为反驳 / 质疑（红线）')} onClick={() => setLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' })}>
                 {t('反驳')}
               </button>
-              <button title={t('删除连线')} onClick={() => (deleteLink(l.id), setSelLink(null))}>
+              <button title={t('删除连线')} onClick={() => (dropLink(l.id), setSelLink(null))}>
                 ✕
               </button>
             </div>
@@ -692,7 +780,8 @@ export default function GridBoard({
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
         <span>{Math.round(view.k * 100)}%</span>
         <button className="mini" onClick={() => zoomCenter(1.2)}>＋</button>
-        <button className="mini" onClick={fit} title={t('显示全部')}>⤢</button>
+        <button className="mini" onClick={fit} title={t('显示全部') + ' (F)'}>⤢</button>
+        <button className="mini" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>
       </div>
       {placed && !boxes.size && <div className="gb-empty">{t('用左上角的按钮或双击空白处新建卡片，也可以从右侧卡片库把卡片拖进来')}</div>}
     </div>
