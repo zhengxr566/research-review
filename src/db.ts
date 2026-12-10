@@ -165,6 +165,7 @@ export interface CardLink {
   toRow?: string;
   label: string;
   tone?: 'refutes';
+  arrow?: 'back' | 'both' | 'none'; // default: an arrow at the target end
   bends?: Record<string, number>; // per board: where the line's middle segment was dragged to
   createdAt: number;
 }

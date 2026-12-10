@@ -24,11 +24,19 @@ interface Box {
   h: number;
   ref: string; // board record id
   bullets: CardLink[]; // output cards: incoming connections, listed as bullets
+  clip?: boolean; // manual height smaller than the content
 }
 interface Pt {
   x: number;
   y: number;
 }
+
+const ARROWS: ['fwd' | 'back' | 'both' | 'none', string, string][] = [
+  ['fwd', '→', '指向目标'],
+  ['back', '←', '指向起点'],
+  ['both', '↔', '双向'],
+  ['none', '—', '无箭头'],
+];
 
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
@@ -109,10 +117,11 @@ export default function GridBoard({
       const rowsH = card.kind === 'topic' ? 0 : (card.rows.length + 1) * ROW;
       const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + 8;
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
-      const h = Math.ceil(Math.max(minH(card.kind), HEAD + body, sz.h ?? 0) / GRID) * GRID;
+      const need = Math.ceil(Math.max(minH(card.kind), HEAD + body) / GRID) * GRID;
+      const h = sz.h ? Math.max(HEAD + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need });
     }
     return out;
   }, [placed, cards, links, dragPos, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -122,7 +131,7 @@ export default function GridBoard({
     const i = b.card.rows.findIndex((r) => r.id === rowId);
     if (i < 0) return null;
     const base = HEAD + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
-    return b.y + base + i * ROW + ROW / 2;
+    return Math.min(b.y + base + i * ROW + ROW / 2, b.y + b.h - 10);
   };
 
   // ---- drag a line's middle segment / a card's corner ----
@@ -145,7 +154,7 @@ export default function GridBoard({
       },
     );
   };
-  const sizeDown = (e: React.PointerEvent, b: { id: string; x: number; y: number; w: number; h: number }, recId = (b as Box).ref ?? b.id) => {
+  const sizeDown = (e: React.PointerEvent, b: { id: string; x: number; y: number; w: number; h: number }, recId = (b as Box).ref ?? b.id, axis: 'xy' | 'x' | 'y' = 'xy') => {
     e.stopPropagation();
     e.preventDefault();
     const k = viewRef.current.k;
@@ -153,7 +162,10 @@ export default function GridBoard({
     track(
       e,
       (ev) => {
-        last = { w: Math.max(140, snap(b.w + (ev.clientX - e.clientX) / k)), h: Math.max(60, snap(b.h + (ev.clientY - e.clientY) / k)) };
+        last = {
+          w: axis === 'y' ? b.w : Math.max(140, snap(b.w + (ev.clientX - e.clientX) / k)),
+          h: axis === 'x' ? b.h : Math.max(60, snap(b.h + (ev.clientY - e.clientY) / k)),
+        };
         setSizeDrag({ id: (b as Box).card ? b.id : recId, ...last });
       },
       async (_ev, moved) => {
@@ -278,7 +290,7 @@ export default function GridBoard({
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', u);
   };
-  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-zoom, .gb-hit, .gb-tag');
+  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-linkbar, .gb-zoom, .gb-hit, .gb-tag');
 
   const bgDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || isUi(e.target)) return;
@@ -429,6 +441,7 @@ export default function GridBoard({
     setSelLink(l.id);
     showMenu(e, [
       { label: t('编辑连线文字…'), onClick: () => editLabel(l) },
+      { label: t('箭头方向'), submenu: ARROWS.map(([v, s, n]) => ({ label: ((l.arrow ?? 'fwd') === v ? '✓ ' : '　') + s + '  ' + t(n), onClick: () => updateLink(l.id, { arrow: v === 'fwd' ? undefined : v }) })) },
       { label: l.tone === 'refutes' ? t('取消「反驳 / 质疑」') : t('标为反驳 / 质疑（红线）'), onClick: () => updateLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' }) },
       { divider: true, label: '' },
       { label: t('删除连线'), danger: true, onClick: () => deleteLink(l.id) },
@@ -464,7 +477,7 @@ export default function GridBoard({
       let by: number;
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
         const i = B.bullets.findIndex((x) => x.id === l.id);
-        by = B.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2;
+        by = Math.min(B.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
       } else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, HEAD + 20);
       let pts: Pt[];
       const below = B.y >= A.y + A.h + 20 && B.x < A.x + A.w && B.x + B.w > A.x;
@@ -518,7 +531,7 @@ export default function GridBoard({
       <div
         key={c.id}
         data-card={c.id}
-        className={'gb-card gb-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded')}
+        className={'gb-card gb-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id }))}
@@ -585,6 +598,8 @@ export default function GridBoard({
           </div>
         )}
         <span className="gb-handle" title={t('拖到另一张卡片或其中一条上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, c.id)} />
+        <span className="gb-size-r" title={t('拖动调整宽度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'x')} />
+        <span className="gb-size-b" title={t('拖动调整高度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'y')} />
         <span className="gb-size" title={t('拖动调整大小')} onPointerDown={(e) => sizeDown(e, b)} />
       </div>
     );
@@ -610,7 +625,7 @@ export default function GridBoard({
         <svg className="gb-svg">
           <defs>
             {Object.entries(markers).map(([k, [c, s]]) => (
-              <marker key={k} id={'gb-' + k} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={s} markerHeight={s} markerUnits="userSpaceOnUse" orient="auto">
+              <marker key={k} id={'gb-' + k} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={s} markerHeight={s} markerUnits="userSpaceOnUse" orient="auto-start-reverse">
                 <path d="M0,0 L10,5 L0,10 z" fill={c} />
               </marker>
             ))}
@@ -620,7 +635,7 @@ export default function GridBoard({
             const d = 'M' + pts.map((p) => `${p.x},${p.y}`).join(' L');
             return (
               <g key={l.id} opacity={selected && !hot ? 0.35 : 1}>
-                <path d={d} fill="none" stroke={st.c} strokeWidth={hot ? st.w + 0.8 : st.w} strokeDasharray={st.dash} markerEnd={`url(#gb-${st.m})`} />
+                <path d={d} fill="none" stroke={st.c} strokeWidth={hot ? st.w + 0.8 : st.w} strokeDasharray={st.dash} markerEnd={l.arrow === 'back' || l.arrow === 'none' ? undefined : `url(#gb-${st.m})`} markerStart={l.arrow === 'back' || l.arrow === 'both' ? `url(#gb-${st.m})` : undefined} />
                 <path className="gb-hit" d={d} onPointerDown={(e) => bendDown(e, l, vertical)} onDoubleClick={(e) => (e.stopPropagation(), editLabel(l))} onContextMenu={(e) => linkMenu(e, l)}>
                   <title>{l.label || t('双击添加文字，右键更多')}</title>
                 </path>
@@ -629,15 +644,36 @@ export default function GridBoard({
           })}
           {connect && <path d={`M${connect.a.x},${connect.a.y} L${connect.b.x},${connect.a.y} L${connect.b.x},${connect.b.y}`} fill="none" stroke="#7aa2ff" strokeWidth={2} strokeDasharray="5 4" />}
         </svg>
-        {routes.map(({ l, mid }) =>
+        {routes.map(({ l, mid, vertical }) =>
           l.label ? (
-            <div key={'t' + l.id} className={'gb-tag' + (selLink === l.id ? ' sel' : '')} style={{ left: mid.x, top: mid.y }} onPointerDown={(e) => (e.stopPropagation(), setSelLink(l.id))} onDoubleClick={() => editLabel(l)} onContextMenu={(e) => linkMenu(e, l)}>
+            <div key={'t' + l.id} className={'gb-tag' + (selLink === l.id ? ' sel' : '')} title={t('拖动调整连线位置')} style={{ left: mid.x, top: mid.y }} onPointerDown={(e) => bendDown(e, l, vertical)} onDoubleClick={() => editLabel(l)} onContextMenu={(e) => linkMenu(e, l)}>
               {l.label}
             </div>
           ) : null,
         )}
         {[...boxes.values()].map(renderCard)}
-        {routes.map(({ l, mid }) => (selLink === l.id ? <div key={'b' + l.id} className="gb-bend" style={{ left: mid.x, top: mid.y }} title={t('拖动调整连线位置')} onPointerDown={(e) => bendDown(e, l, routes.find((r) => r.l.id === l.id)!.vertical)} /> : null))}
+        {routes.map(({ l, mid }) =>
+          selLink === l.id ? (
+            <div key={'lb' + l.id} className="gb-linkbar" style={{ left: mid.x, top: mid.y + (l.label ? 16 : 10) }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+              {ARROWS.map(([v, s, n]) => (
+                <button key={v} className={(l.arrow ?? 'fwd') === v ? 'on' : ''} title={t(n)} onClick={() => updateLink(l.id, { arrow: v === 'fwd' ? undefined : v })}>
+                  {s}
+                </button>
+              ))}
+              <i />
+              <button title={t('编辑连线文字…')} onClick={() => editLabel(l)}>
+                {l.label ? t('改文字') : t('＋文字')}
+              </button>
+              <button className={l.tone === 'refutes' ? 'on red' : ''} title={t('标为反驳 / 质疑（红线）')} onClick={() => updateLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' })}>
+                {t('反驳')}
+              </button>
+              <button title={t('删除连线')} onClick={() => (deleteLink(l.id), setSelLink(null))}>
+                ✕
+              </button>
+            </div>
+          ) : null,
+        )}
+        {routes.map(({ l, mid }) => (selLink === l.id && !l.label ? <div key={'b' + l.id} className="gb-bend" style={{ left: mid.x, top: mid.y }} title={t('拖动调整连线位置')} onPointerDown={(e) => bendDown(e, l, routes.find((r) => r.l.id === l.id)!.vertical)} /> : null))}
         {marquee && <div className="gb-marquee" style={{ left: Math.min(marquee.a.x, marquee.b.x), top: Math.min(marquee.a.y, marquee.b.y), width: Math.abs(marquee.a.x - marquee.b.x), height: Math.abs(marquee.a.y - marquee.b.y) }} />}
       </div>
 
