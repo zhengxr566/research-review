@@ -16,6 +16,7 @@ export default function CardTable({
   selected,
   onSelect,
   onPlace,
+  onOpen,
   compact,
 }: {
   rows: Card[];
@@ -27,6 +28,7 @@ export default function CardTable({
   selected: string | null;
   onSelect: (id: string | null) => void;
   onPlace?: (id: string) => void;
+  onOpen?: (id: string) => void;
   compact?: boolean; // narrow pane beside the board: fewer columns
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -67,6 +69,7 @@ export default function CardTable({
                 draggable
                 onDragStart={(e) => (e.dataTransfer.setData(DT_CARD, c.id), (e.dataTransfer.effectAllowed = 'copy'))}
                 onClick={(e) => (e.stopPropagation(), onSelect(c.id))}
+                onDoubleClick={() => onOpen?.(c.id)}
                 title={off ? t('不在当前白板上：拖到右边白板，或点「放到白板」') : undefined}
               >
                 <td><span className="ct-kind" style={{ ['--tc' as string]: typeOf(c.kind).color }}>{kindLabel(c.kind)}</span></td>

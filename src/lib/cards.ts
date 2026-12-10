@@ -107,6 +107,13 @@ export async function placeCard(netId: string, cardId: string, x: number, y: num
   await db.boardCards.put({ ...(old ?? { id, netId, ref: ref(cardId), createdAt: Date.now() }), x: snap(x), y: snap(y) } as BoardCard);
 }
 
+/** a frame around some cards on a board, with a note on top */
+export async function addFrame(netId: string, x: number, y: number, w: number, h: number, text = '') {
+  const ref = 'f:' + nanoid(8);
+  await db.boardCards.put({ id: boardId(netId, ref), netId, ref, x: snap(x), y: snap(y), w: snap(w), h: snap(h), text, createdAt: Date.now() });
+  return boardId(netId, ref);
+}
+
 export async function removeFromBoard(netId: string, cardId: string) {
   await db.boardCards.delete(boardId(netId, ref(cardId)));
 }
@@ -123,7 +130,7 @@ export async function freeSpot(netId: string, kind: CardKind, near?: { x: number
   const onBoard = placed.filter((b) => cards.has(b.ref.slice(2)));
   const rects = onBoard.map((b) => {
     const c = cards.get(b.ref.slice(2))!;
-    return { x: b.x, y: b.y, w: cardW(c.kind), h: 60 + Math.max(c.rows.length, c.kind === 'source' || isList(c.kind) ? 4 : 1) * 30 };
+    return { x: b.x, y: b.y, w: b.w ?? cardW(c.kind), h: 60 + Math.max(c.rows.length, c.kind === 'source' || isList(c.kind) ? 4 : 1) * 30 };
   });
   let x: number, y: number;
   if (near) ({ x, y } = near);
@@ -204,7 +211,7 @@ export async function boardMarkdown(netId: string) {
  */
 export async function migrateQuestions() {
   const [questions, qLinks, oldBoard, oldEdges] = await Promise.all([db.questions.toArray(), db.questionLinks.toArray(), db.boardCards.toArray(), db.boardEdges.toArray()]);
-  const legacyBoard = oldBoard.filter((b) => !b.ref.startsWith('c:'));
+  const legacyBoard = oldBoard.filter((b) => !b.ref.startsWith('c:') && !b.ref.startsWith('f:'));
   if (!questions.length && !qLinks.length && !legacyBoard.length && !oldEdges.length) return false;
   const papers = new Map((await db.papers.toArray()).map((p) => [p.id, p]));
   const now = Date.now();

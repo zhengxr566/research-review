@@ -55,6 +55,19 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<string | null>(focus ?? null);
   const [focusNonce, setFocusNonce] = useState(0);
+  // network view: a dock on the right with the card library and the card details in the same place
+  const [dockOpen, setDockOpenState] = useState(() => localStorage.getItem('rr.dockOpen') === '1');
+  const setDockOpen = (v: boolean) => (localStorage.setItem('rr.dockOpen', v ? '1' : '0'), setDockOpenState(v));
+  const [pinned, setPinnedState] = useState(() => localStorage.getItem('rr.dockPin') === '1');
+  const setPinned = (v: boolean) => (localStorage.setItem('rr.dockPin', v ? '1' : '0'), setPinnedState(v));
+  const [tab, setTab] = useState<'lib' | 'detail'>(() => (localStorage.getItem('rr.dockTab') === 'lib' ? 'lib' : 'detail'));
+  const showTab = (v: 'lib' | 'detail') => (localStorage.setItem('rr.dockTab', v), setTab(v), setDockOpen(true));
+  /** a card picked on the board shows its details; leaving it closes an unpinned dock */
+  const pickOnBoard = (id: string | null) => {
+    setSelected(id);
+    if (id) showTab('detail');
+    else if (!pinned && tab === 'detail') setDockOpen(false);
+  };
   const [panelHidden, setPanelHiddenState] = useState(() => localStorage.getItem('rr.qPanelHidden') === '1');
   const setPanelHidden = (v: boolean) => (localStorage.setItem('rr.qPanelHidden', v ? '1' : '0'), setPanelHiddenState(v));
 
@@ -86,6 +99,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
     if (!dataset) await place(id);
     setSelected(id);
     setPanelHidden(false);
+    if (!dataset) showTab('detail');
   };
   const openPdf = (paperId: string, page?: number) => {
     if (paperMap.get(paperId)?.hasFile) openPaper(paperId, page);
@@ -102,6 +116,91 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   const newMenu = (e: React.MouseEvent) => showMenu(e, KINDS.map((k: string) => ({ label: t('新建「{k}」卡片', { k: kindLabel(k) }), onClick: () => newCard(k) })));
 
   const sel = selected ? cards.get(selected) : undefined;
+
+  const panelFor = (c: NonNullable<typeof sel>) => (
+    <CardPanel
+      key={c.id}
+      card={c}
+      cards={cards}
+      links={links}
+      paperMap={paperMap}
+      onBoard={dataset ? null : onBoard.has(c.id)}
+      boards={boardNames.get(c.id) ?? []}
+      onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))}
+      onOpenPdf={openPdf}
+      onPlace={() => place(c.id)}
+      onRemoveFromBoard={() => removeFromBoard(netId, c.id)}
+    />
+  );
+
+  if (!dataset)
+    return (
+      <div className={'qv cards net' + (dockOpen && pinned ? ' docked' : '')}>
+        <div className="qv-main">
+          <div className="toolbar">
+            <h2 className="qv-title" title={t('卡片网络')}>
+              <Icon name="network" size={17} />
+              <span>{curNet?.name ?? t('卡片网络')}</span>
+              <button className="mini" title={t('重命名、新建或删除网络')} onClick={netMenu}><Icon name="chevronDown" size={14} /></button>
+            </h2>
+            <span className="muted small">{t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
+            <div className="spacer" />
+            <button className={wide ? 'on' : ''} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
+            <button
+              title={t('复制为 Markdown：主题 → 卡片 → 条目，附文献引用')}
+              onClick={async () => {
+                await navigator.clipboard.writeText(await boardMarkdown(netId));
+                setStatus(t('已复制大纲（Markdown）'));
+                setTimeout(() => setStatus(''), 2000);
+              }}
+            >
+              {t('复制大纲')}
+            </button>
+            <button className={dockOpen && tab === 'lib' ? 'on' : ''} title={t('在右侧打开卡片库，把卡片拖到白板上')} onClick={() => (dockOpen && tab === 'lib' ? setDockOpen(false) : showTab('lib'))}>
+              <Icon name="table" size={13} /> {t('卡片库')}
+            </button>
+          </div>
+          <div className="qv-body board">
+            <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={pickOnBoard} onOpenPdf={openPdf} focusNonce={focusNonce} filter={filter} />
+          </div>
+        </div>
+        {dockOpen && (
+          <aside className={'cv-dock' + (pinned ? ' pinned' : '')}>
+            {pinned && <PanelResizer storageKey="rr.w.dock" edge="left" min={280} max={900} />}
+            <div className="cv-dock-tabs">
+              <button className={tab === 'lib' ? 'on' : ''} onClick={() => showTab('lib')}>{t('卡片库')}</button>
+              <button className={tab === 'detail' ? 'on' : ''} onClick={() => showTab('detail')}>{t('卡片详情')}</button>
+              <div className="spacer" />
+              <button className={'mini' + (pinned ? ' on' : '')} title={pinned ? t('取消固定（浮在白板上，点空白处收起）') : t('固定在右侧')} onClick={() => setPinned(!pinned)}>📌</button>
+              <button className="mini" title={t('关闭')} onClick={() => setDockOpen(false)}>✕</button>
+            </div>
+            {tab === 'lib' ? (
+              <div className="cv-lib">
+                <div className="cv-lib-bar">
+                  <span className="seg small">
+                    <button className={!scopeAll ? 'on' : ''} onClick={() => (setScopeAll(false), localStorage.setItem('rr.cScope', 'board'))}>{t('本网络')}</button>
+                    <button className={scopeAll ? 'on' : ''} onClick={() => (setScopeAll(true), localStorage.setItem('rr.cScope', 'all'))}>{t('全部卡片')}</button>
+                  </span>
+                  <div className="search-box"><Icon name="search" size={13} /><input className="search" placeholder={t('筛选卡片…')} value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+                </div>
+                <div className="cv-lib-bar">
+                  {['', ...KINDS].map((k) => (
+                    <button key={k} className={'ct-kindbtn' + (kindFilter === k ? ' on' : '')} style={k ? { ['--tc' as string]: types.find((x) => x.id === k)?.color } : undefined} onClick={() => setKindFilter(k)}>{k ? <><i />{kindLabel(k)}</> : t('全部')}</button>
+                  ))}
+                  <button className="mini" title={t('新卡片')} onClick={newMenu}><Icon name="plus" size={13} /></button>
+                </div>
+                <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={onBoard} boardNames={boardNames} selected={selected} onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))} onPlace={place} onOpen={(id) => (setSelected(id), showTab('detail'))} compact />
+                <div className="muted small cv-lib-hint">{t('把行拖到白板上即可放入；双击行查看详情')}</div>
+              </div>
+            ) : sel ? (
+              panelFor(sel)
+            ) : (
+              <div className="details-empty">{t('点白板上的卡片，在这里编辑。双击空白处新建卡片，拖动卡片右侧的圆点连线；按住 Shift 拖动可以框选卡片做注释。')}</div>
+            )}
+          </aside>
+        )}
+      </div>
+    );
 
   return (
     <div className={'qv cards' + (mode !== 'table' ? ' floating' : '')}>
@@ -175,19 +274,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
           <PanelResizer storageKey="rr.w.qpanel" edge="left" min={280} max={720} />
           <button className="mini qv-close" title={t('折叠侧栏')} onClick={() => setPanelHidden(true)}><Icon name="chevronRight" size={14} /></button>
           {sel ? (
-            <CardPanel
-              key={sel.id}
-              card={sel}
-              cards={cards}
-              links={links}
-              paperMap={paperMap}
-              onBoard={dataset ? null : onBoard.has(sel.id)}
-              boards={boardNames.get(sel.id) ?? []}
-              onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))}
-              onOpenPdf={openPdf}
-              onPlace={() => place(sel.id)}
-              onRemoveFromBoard={() => removeFromBoard(netId, sel.id)}
-            />
+            panelFor(sel)
           ) : (
             <div className="details-empty">{t('选中数据集的一行或白板上的卡片，在这里编辑。白板上：双击空白处新建卡片，拖动卡片右侧的圆点连线，卡片会对齐网格。')}</div>
           )}

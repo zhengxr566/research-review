@@ -97,7 +97,7 @@ export default function CardPanel({
         </div>
       )}
 
-      {(
+      {c.kind !== 'topic' && (
         <div className="field">
           <span>{t('条目')} {c.rows.length || ''}</span>
           {c.rows.map((r, i) => (

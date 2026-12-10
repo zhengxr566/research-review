@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { db, type Card, type CardKind, type CardLink, type Paper } from '../db';
-import { addRow, cardW, createCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addFrame, addRow, cardW, createCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
@@ -22,6 +22,7 @@ interface Box {
   y: number;
   w: number;
   h: number;
+  ref: string; // board record id
   bullets: CardLink[]; // output cards: incoming connections, listed as bullets
 }
 interface Pt {
@@ -77,6 +78,24 @@ export default function GridBoard({
   const [selLink, setSelLink] = useState<string | null>(null);
   const [connect, setConnect] = useState<{ from: string; fromRow?: string; a: Pt; b: Pt } | null>(null);
   const [dropHint, setDropHint] = useState(false);
+  const [bendDrag, setBendDrag] = useState<{ id: string; v: number } | null>(null);
+  const [sizeDrag, setSizeDrag] = useState<{ id: string; w: number; h: number } | null>(null);
+  const [frameDrag, setFrameDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ a: Pt; b: Pt } | null>(null);
+  const [boxMode, setBoxMode] = useState(false);
+  const [editFrame, setEditFrame] = useState<string | null>(null);
+
+  // ---- frames: boxes drawn around some cards, with a note; moving one moves the cards inside ----
+  const frames = useMemo(() => (placed ?? []).filter((b) => b.ref.startsWith('f:')).map((b) => (frameDrag?.id === b.id ? { ...b, x: b.x + frameDrag.dx, y: b.y + frameDrag.dy } : sizeDrag?.id === b.id ? { ...b, w: sizeDrag.w, h: sizeDrag.h } : b)), [placed, frameDrag, sizeDrag]);
+  const inFrame = useMemo(() => {
+    const m = new Map<string, string>(); // card id → the smallest frame holding it
+    const fs = (placed ?? []).filter((b) => b.ref.startsWith('f:')).sort((a, b) => (b.w ?? 0) * (b.h ?? 0) - (a.w ?? 0) * (a.h ?? 0));
+    for (const b of placed ?? []) {
+      if (!b.ref.startsWith('c:')) continue;
+      for (const f of fs) if (b.x >= f.x && b.y >= f.y && b.x < f.x + (f.w ?? 0) && b.y < f.y + (f.h ?? 0)) m.set(b.ref.slice(2), f.id);
+    }
+    return m;
+  }, [placed]);
 
   // ---- geometry: every size is fixed, so lines can point at single rows ----
   const boxes = useMemo(() => {
@@ -87,13 +106,16 @@ export default function GridBoard({
       if (!card) continue;
       const bullets = isList(card.kind) ? links.filter((l) => l.to === card.id && cards.has(l.from)).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
-      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + (card.rows.length + 1) * ROW + 8;
-      const h = Math.ceil(Math.max(minH(card.kind), HEAD + body) / GRID) * GRID;
-      const p = dragPos?.id === card.id ? dragPos : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: cardW(card.kind), h, bullets });
+      const rowsH = card.kind === 'topic' ? 0 : (card.rows.length + 1) * ROW;
+      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + 8;
+      const sz = sizeDrag?.id === card.id ? sizeDrag : b;
+      const h = Math.ceil(Math.max(minH(card.kind), HEAD + body, sz.h ?? 0) / GRID) * GRID;
+      const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
+      const p = dragPos?.id === card.id ? dragPos : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets });
     }
     return out;
-  }, [placed, cards, links, dragPos, types]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placed, cards, links, dragPos, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
     if (!rowId) return null;
@@ -102,6 +124,89 @@ export default function GridBoard({
     const base = HEAD + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
     return b.y + base + i * ROW + ROW / 2;
   };
+
+  // ---- drag a line's middle segment / a card's corner ----
+  const bendDown = (e: React.PointerEvent, l: CardLink, vertical: boolean) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    setSelLink(l.id);
+    onSelect(null);
+    let v: number | undefined;
+    track(
+      e,
+      (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        v = snap(vertical ? w.y : w.x);
+        setBendDrag({ id: l.id, v });
+      },
+      async (_ev, moved) => {
+        if (moved && v !== undefined) await updateLink(l.id, { bends: { ...(l.bends ?? {}), [netId]: v } });
+        setBendDrag(null);
+      },
+    );
+  };
+  const sizeDown = (e: React.PointerEvent, b: { id: string; x: number; y: number; w: number; h: number }, recId = (b as Box).ref ?? b.id) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const k = viewRef.current.k;
+    let last = { w: b.w, h: b.h };
+    track(
+      e,
+      (ev) => {
+        last = { w: Math.max(140, snap(b.w + (ev.clientX - e.clientX) / k)), h: Math.max(60, snap(b.h + (ev.clientY - e.clientY) / k)) };
+        setSizeDrag({ id: (b as Box).card ? b.id : recId, ...last });
+      },
+      async (_ev, moved) => {
+        if (moved) await db.boardCards.update(recId, last);
+        setSizeDrag(null);
+      },
+    );
+  };
+  const frameDown = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('input')) return;
+    e.stopPropagation();
+    const k = viewRef.current.k;
+    let d = { dx: 0, dy: 0 };
+    track(
+      e,
+      (ev) => ((d = { dx: snap((ev.clientX - e.clientX) / k), dy: snap((ev.clientY - e.clientY) / k) }), setFrameDrag({ id, ...d })),
+      async (_ev, moved) => {
+        if (moved && (d.dx || d.dy)) {
+          const f = placed?.find((x) => x.id === id);
+          const inside = [...inFrame].filter(([, fid]) => fid === id).map(([cid]) => cid);
+          await db.transaction('rw', db.boardCards, async () => {
+            if (f) await db.boardCards.update(id, { x: f.x + d.dx, y: f.y + d.dy });
+            for (const cid of inside) {
+              const b = placed?.find((x) => x.ref === 'c:' + cid);
+              if (b) await db.boardCards.update(b.id, { x: b.x + d.dx, y: b.y + d.dy });
+            }
+          });
+        }
+        setFrameDrag(null);
+      },
+    );
+  };
+  const frameMenu = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showMenu(e, [
+      { label: t('编辑注释'), onClick: () => setEditFrame(id) },
+      { divider: true, label: '' },
+      { label: t('删除注释框（卡片保留）'), danger: true, onClick: () => db.boardCards.delete(id) },
+    ]);
+  };
+  const renderFrame = (f: { id: string; x: number; y: number; w?: number; h?: number; text?: string }) => (
+    <div key={f.id} className="gb-frame" style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+      <div className="gb-frame-bar" onPointerDown={(e) => frameDown(e, f.id)} onDoubleClick={(e) => (e.stopPropagation(), setEditFrame(f.id))} onContextMenu={(e) => frameMenu(e, f.id)} title={t('拖动移动整组；双击编辑注释；右键删除')}>
+        {editFrame === f.id ? (
+          <InlineEdit value={f.text ?? ''} placeholder={t('写一句注释…')} onDone={(v) => (setEditFrame(null), v !== null && db.boardCards.update(f.id, { text: v.trim() }))} />
+        ) : (
+          <span>{f.text || <i className="gb-ph">{t('双击写注释')}</i>}</span>
+        )}
+      </div>
+      <span className="gb-frame-size" onPointerDown={(e) => sizeDown(e, { id: f.id, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }, f.id)} />
+    </div>
+  );
 
   // ---- view ----
   const fit = () => {
@@ -132,7 +237,7 @@ export default function GridBoard({
     if (sx > 20 && sy > 20 && sx + b.w * v.k < el.clientWidth - 20 && sy + Math.min(b.h, 300) * v.k < el.clientHeight - 20) return;
     const k = Math.max(v.k, 0.6);
     setView({ k, x: el.clientWidth / 2 - (b.x + b.w / 2) * k, y: el.clientHeight / 3 - b.y * k });
-  }, [selected, focusNonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focusNonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toWorld = (cx: number, cy: number) => {
     const r = wrapRef.current!.getBoundingClientRect();
@@ -173,11 +278,32 @@ export default function GridBoard({
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', u);
   };
-  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-zoom, .gb-hit, .gb-tag');
+  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-zoom, .gb-hit, .gb-tag');
 
   const bgDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || isUi(e.target)) return;
     wrapRef.current?.focus({ preventScroll: true });
+    if (e.shiftKey || boxMode) {
+      const a = toWorld(e.clientX, e.clientY);
+      setMarquee({ a, b: a });
+      let last = a;
+      track(
+        e,
+        (ev) => ((last = toWorld(ev.clientX, ev.clientY)), setMarquee({ a, b: last })),
+        async (_ev, moved) => {
+          setMarquee(null);
+          setBoxMode(false);
+          if (!moved) return;
+          const x1 = Math.min(a.x, last.x), x2 = Math.max(a.x, last.x), y1 = Math.min(a.y, last.y), y2 = Math.max(a.y, last.y);
+          const hit = [...boxes.values()].filter((b) => b.x < x2 && b.x + b.w > x1 && b.y < y2 && b.y + b.h > y1);
+          if (!hit.length) return;
+          const fx = Math.min(...hit.map((b) => b.x)) - GRID, fy = Math.min(...hit.map((b) => b.y)) - GRID * 2;
+          const fw = Math.max(...hit.map((b) => b.x + b.w)) + GRID - fx, fh = Math.max(...hit.map((b) => b.y + b.h)) + GRID - fy;
+          setEditFrame(await addFrame(netId, fx, fy, fw, fh));
+        },
+      );
+      return;
+    }
     const v0 = viewRef.current;
     track(
       e,
@@ -209,7 +335,7 @@ export default function GridBoard({
   };
 
   const cardDown = (e: React.PointerEvent, b: Box) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle')) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle, .gb-size')) return;
     e.stopPropagation();
     wrapRef.current?.focus({ preventScroll: true });
     if (selected !== b.id) onSelect(b.id);
@@ -276,7 +402,8 @@ export default function GridBoard({
     const c = b.card;
     const items: MenuItem[] = [
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
-      { label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) },
+      ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
+      ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: () => db.boardCards.update(b.ref, { w: undefined, h: undefined }) }] : []),
       { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },
       ...(c.paperId && paperMap.get(c.paperId)?.hasFile ? [{ label: t('阅读 PDF'), onClick: () => onOpenPdf(c.paperId!) }] : []),
       { divider: true, label: '' },
@@ -323,7 +450,11 @@ export default function GridBoard({
 
   // ---- connections, routed at right angles ----
   const routes = useMemo(() => {
-    const out: { l: CardLink; pts: Pt[]; st: ReturnType<typeof styleOf>; mid: Pt }[] = [];
+    const bentX = (l: CardLink, lo: number, hi: number) => {
+      const v = bendDrag?.id === l.id ? bendDrag.v : l.bends?.[netId];
+      return v !== undefined && v >= lo && v <= hi ? v : undefined;
+    };
+    const out: { l: CardLink; pts: Pt[]; st: ReturnType<typeof styleOf>; mid: Pt; vertical: boolean }[] = [];
     for (const l of links) {
       const A = boxes.get(l.from),
         B = boxes.get(l.to);
@@ -343,29 +474,33 @@ export default function GridBoard({
           x2 = B.x + B.w / 2;
         const y1 = below ? A.y + A.h : A.y,
           y2 = below ? B.y : B.y + B.h;
-        const my = snap((y1 + y2) / 2);
+        const bent = bendDrag?.id === l.id ? bendDrag.v : l.bends?.[netId];
+        const lo = Math.min(y1, y2) + 10, hi = Math.max(y1, y2) - 10;
+        const my = bent !== undefined && bent >= lo && bent <= hi ? bent : snap((y1 + y2) / 2);
         pts = [{ x: x1, y: y1 }, { x: x1, y: my }, { x: x2, y: my }, { x: x2, y: y2 }];
       } else if (B.x >= A.x + A.w + 30) {
         const x1 = A.x + A.w,
           x2 = B.x;
         const slots = Math.max(1, Math.floor((x2 - x1 - 40) / 10));
-        const cx = x1 + 20 + (hash(l.id) % slots) * 10;
+        const cx = bentX(l, x1 + 10, x2 - 10) ?? x1 + 20 + (hash(l.id) % slots) * 10;
         pts = [{ x: x1, y: ay }, { x: cx, y: ay }, { x: cx, y: by }, { x: x2, y: by }];
       } else if (A.x >= B.x + B.w + 30) {
         const x1 = A.x,
           x2 = B.x + B.w;
         const slots = Math.max(1, Math.floor((x1 - x2 - 40) / 10));
-        const cx = x2 + 20 + (hash(l.id) % slots) * 10;
+        const cx = bentX(l, x2 + 10, x1 - 10) ?? x2 + 20 + (hash(l.id) % slots) * 10;
         pts = [{ x: x1, y: ay }, { x: cx, y: ay }, { x: cx, y: by }, { x: x2, y: by }];
       } else {
-        const cx = Math.max(A.x + A.w, B.x + B.w) + 30 + (hash(l.id) % 4) * 10;
+        const right = Math.max(A.x + A.w, B.x + B.w);
+        const cx = bentX(l, right + 10, Infinity) ?? right + 30 + (hash(l.id) % 4) * 10;
         pts = [{ x: A.x + A.w, y: ay }, { x: cx, y: ay }, { x: cx, y: by }, { x: B.x + B.w, y: by }];
       }
-      const mid = { x: pts[1].x, y: (pts[1].y + pts[2].y) / 2 };
-      out.push({ l, pts, st, mid });
+      const vertical = pts[1].y === pts[2].y && pts[0].x === pts[1].x; // middle segment runs sideways
+      const mid = vertical ? { x: (pts[1].x + pts[2].x) / 2, y: pts[1].y } : { x: pts[1].x, y: (pts[1].y + pts[2].y) / 2 };
+      out.push({ l, pts, st, mid, vertical });
     }
     return out;
-  }, [links, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [links, boxes, bendDrag, netId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const f = filter.trim().toLowerCase();
   const matches = (c: Card) => !f || (c.title + ' ' + c.note + ' ' + c.rows.map((r) => r.text).join(' ')).toLowerCase().includes(f);
@@ -410,7 +545,7 @@ export default function GridBoard({
             ))}
           </ul>
         )}
-        {c.rows.map((r) =>
+        {(c.kind === 'topic' ? [] : c.rows).map((r) =>
           editing?.card === c.id && editing.row === r.id ? (
             <div key={r.id} className="gb-row editing">
               <InlineEdit
@@ -440,7 +575,7 @@ export default function GridBoard({
             </div>
           ),
         )}
-        {(
+        {c.kind !== 'topic' && (
           <div
             className="gb-row add"
             onPointerDown={(e) => e.stopPropagation()}
@@ -450,6 +585,7 @@ export default function GridBoard({
           </div>
         )}
         <span className="gb-handle" title={t('拖到另一张卡片或其中一条上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, c.id)} />
+        <span className="gb-size" title={t('拖动调整大小')} onPointerDown={(e) => sizeDown(e, b)} />
       </div>
     );
   };
@@ -459,7 +595,7 @@ export default function GridBoard({
   return (
     <div
       ref={wrapRef}
-      className={'gb' + (connect ? ' connecting' : '') + (dropHint ? ' drop' : '')}
+      className={'gb' + (connect || boxMode ? ' connecting' : '') + (dropHint ? ' drop' : '')}
       tabIndex={0}
       onPointerDown={bgDown}
       onDoubleClick={bgDouble}
@@ -470,6 +606,7 @@ export default function GridBoard({
       style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${g}px ${g}px` }}
     >
       <div className="gb-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+        {frames.map(renderFrame)}
         <svg className="gb-svg">
           <defs>
             {Object.entries(markers).map(([k, [c, s]]) => (
@@ -478,13 +615,13 @@ export default function GridBoard({
               </marker>
             ))}
           </defs>
-          {routes.map(({ l, pts, st }) => {
+          {routes.map(({ l, pts, st, vertical }) => {
             const hot = selLink === l.id || (selected && (l.from === selected || l.to === selected));
             const d = 'M' + pts.map((p) => `${p.x},${p.y}`).join(' L');
             return (
               <g key={l.id} opacity={selected && !hot ? 0.35 : 1}>
                 <path d={d} fill="none" stroke={st.c} strokeWidth={hot ? st.w + 0.8 : st.w} strokeDasharray={st.dash} markerEnd={`url(#gb-${st.m})`} />
-                <path className="gb-hit" d={d} onPointerDown={(e) => (e.stopPropagation(), setSelLink(l.id), onSelect(null))} onDoubleClick={(e) => (e.stopPropagation(), editLabel(l))} onContextMenu={(e) => linkMenu(e, l)}>
+                <path className="gb-hit" d={d} onPointerDown={(e) => bendDown(e, l, vertical)} onDoubleClick={(e) => (e.stopPropagation(), editLabel(l))} onContextMenu={(e) => linkMenu(e, l)}>
                   <title>{l.label || t('双击添加文字，右键更多')}</title>
                 </path>
               </g>
@@ -500,6 +637,8 @@ export default function GridBoard({
           ) : null,
         )}
         {[...boxes.values()].map(renderCard)}
+        {routes.map(({ l, mid }) => (selLink === l.id ? <div key={'b' + l.id} className="gb-bend" style={{ left: mid.x, top: mid.y }} title={t('拖动调整连线位置')} onPointerDown={(e) => bendDown(e, l, routes.find((r) => r.l.id === l.id)!.vertical)} /> : null))}
+        {marquee && <div className="gb-marquee" style={{ left: Math.min(marquee.a.x, marquee.b.x), top: Math.min(marquee.a.y, marquee.b.y), width: Math.abs(marquee.a.x - marquee.b.x), height: Math.abs(marquee.a.y - marquee.b.y) }} />}
       </div>
 
       <div className="gb-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
@@ -508,6 +647,7 @@ export default function GridBoard({
             <i />＋ {ty.name}
           </button>
         ))}
+        <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框（也可以按住 Shift 拖动）')} onClick={() => setBoxMode(!boxMode)}>▭ {t('框选注释')}</button>
       </div>
       <div className="gb-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
@@ -515,7 +655,7 @@ export default function GridBoard({
         <button className="mini" onClick={() => zoomCenter(1.2)}>＋</button>
         <button className="mini" onClick={fit} title={t('显示全部')}>⤢</button>
       </div>
-      {placed && !boxes.size && <div className="gb-empty">{t('点上方的「来源 / 理解 / 输出」新建卡片，或从左边的数据集把卡片拖进来')}</div>}
+      {placed && !boxes.size && <div className="gb-empty">{t('用左上角的按钮或双击空白处新建卡片，也可以从右侧卡片库把卡片拖进来')}</div>}
     </div>
   );
 }

@@ -165,6 +165,7 @@ export interface CardLink {
   toRow?: string;
   label: string;
   tone?: 'refutes';
+  bends?: Record<string, number>; // per board: where the line's middle segment was dragged to
   createdAt: number;
 }
 
@@ -178,6 +179,8 @@ export interface BoardCard {
   text?: string; // note cards: the note (first line is the title)
   color?: string; // card colour name
   pinned?: boolean; // paper cards: kept on the board even when not linked to a question
+  w?: number; // size set by hand (cards: width and least height; frames: their box)
+  h?: number;
   createdAt: number;
 }
 

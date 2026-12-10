@@ -16,6 +16,7 @@ import CardView from './components/CardView';
 import { migrateQuestions } from './lib/cards';
 import { ensureTypes, startCardTypes } from './lib/cardTypes';
 import Icon from './components/Icon';
+import PanelResizer from './components/PanelResizer';
 import { t, useLang } from './i18n';
 
 const reqIds = new WeakMap<DialogReq, number>();
@@ -256,7 +257,19 @@ export default function App() {
       </header>
       <div className="body">
         <div className="main-area" style={{ display: activeTab === 'main' ? 'flex' : 'none' }}>
-          {!(wide && view.kind === 'questions') && <Sidebar />}
+          {wide ? (
+            <div className="side-rail" title={t('展开左侧栏')} onClick={() => useStore.getState().setWide(false)}>
+              <Icon name="chevronRight" size={14} />
+            </div>
+          ) : (
+            <div className="side-wrap">
+              <Sidebar />
+              <button className="mini side-collapse" title={t('收起左侧栏')} onClick={() => useStore.getState().setWide(true)}>
+                <Icon name="chevronLeft" size={14} />
+              </button>
+              <PanelResizer storageKey="rr.w.side" edge="right" min={170} max={480} />
+            </div>
+          )}
           <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : <TopicView topicId={view.topicId} />}</main>
         </div>
         {tabs.map((id) => (
