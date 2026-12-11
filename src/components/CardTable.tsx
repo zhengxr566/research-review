@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import Icon from './Icon';
 import type { Card, CardLink, Paper } from '../db';
 import { kindLabel } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
@@ -18,6 +19,7 @@ export default function CardTable({
   onPlace,
   onOpen,
   compact,
+  grid,
 }: {
   rows: Card[];
   cards: Map<string, Card>;
@@ -30,17 +32,63 @@ export default function CardTable({
   onPlace?: (id: string) => void;
   onOpen?: (id: string) => void;
   compact?: boolean; // narrow pane beside the board: fewer columns
+  grid?: boolean; // cards as tiles instead of table rows
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   useCardTypes((s) => s.types); // re-render when a type is renamed or recoloured
   useEffect(() => {
-    wrapRef.current?.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' });
+    wrapRef.current?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
   const name = (id: string) => {
     const c = cards.get(id);
     return c ? c.title || kindLabel(c.kind) : '';
   };
   const date = (ms: number) => new Date(ms).toLocaleDateString();
+
+  if (grid)
+    return (
+      <div className="ct-wrap cg-wrap" ref={wrapRef} onClick={() => onSelect(null)}>
+        <div className={'cg' + (compact ? ' compact' : '')}>
+          {rows.map((c) => {
+            const p = c.paperId ? paperMap.get(c.paperId) : undefined;
+            const off = onBoard && !onBoard.has(c.id);
+            const nLinks = links.filter((l) => (l.to === c.id && cards.has(l.from)) || (l.from === c.id && cards.has(l.to))).length;
+            return (
+              <div
+                key={c.id}
+                className={'cg-card' + (selected === c.id ? ' sel' : '') + (off ? ' off' : '')}
+                style={{ ['--tc' as string]: typeOf(c.kind).color }}
+                draggable
+                onDragStart={(e) => (e.dataTransfer.setData(DT_CARD, c.id), (e.dataTransfer.effectAllowed = 'copy'))}
+                onClick={(e) => (e.stopPropagation(), onSelect(c.id))}
+                onDoubleClick={() => onOpen?.(c.id)}
+                title={off ? t('不在当前白板上：拖到右边白板，或点「放到白板」') : undefined}
+              >
+                <div className="cg-head">
+                  <span className="cg-kind">{kindLabel(c.kind)}</span>
+                  {nLinks > 0 && <span className="cg-links" title={t('连线')}>⟷ {nLinks}</span>}
+                </div>
+                <div className="cg-title">{c.title || <i className="muted">{t('（无标题）')}</i>}</div>
+                {p && <div className="cg-paper">{p.title}</div>}
+                {c.rows.length > 0 && (
+                  <ul className="cg-rows">
+                    {c.rows.slice(0, 4).map((r) => <li key={r.id}>{r.text}</li>)}
+                    {c.rows.length > 4 && <li className="muted">{t('…共 {n} 条', { n: c.rows.length })}</li>}
+                  </ul>
+                )}
+                {!c.rows.length && c.note && <div className="cg-note">{c.note}</div>}
+                <div className="cg-foot">
+                  {!compact && <span>{(boardNames.get(c.id) ?? []).join('、')}</span>}
+                  {off && onPlace && <button className="link-btn small" onClick={(e) => (e.stopPropagation(), onPlace(c.id))}>{t('放到白板')}</button>}
+                  {!compact && <span className="cg-date">{date(c.updatedAt)}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {!rows.length && <div className="muted pad" style={{ padding: 20 }}>{t('没有卡片')}</div>}
+      </div>
+    );
 
   return (
     <div className="ct-wrap" ref={wrapRef} onClick={() => onSelect(null)}>
@@ -93,5 +141,21 @@ export default function CardTable({
       </table>
       {!rows.length && <div className="muted pad" style={{ padding: 20 }}>{t('没有卡片')}</div>}
     </div>
+  );
+}
+
+/** list / grid switch for a card list, remembered under the given key */
+export function useCardLayout(key: string, initial: 'list' | 'grid' = 'list') {
+  const [v, setV] = useState<'list' | 'grid'>(() => (localStorage.getItem(key) as 'list' | 'grid') || initial);
+  const set = (x: 'list' | 'grid') => (localStorage.setItem(key, x), setV(x));
+  return [v, set] as const;
+}
+
+export function LayoutSwitch({ value, onChange }: { value: 'list' | 'grid'; onChange: (v: 'list' | 'grid') => void }) {
+  return (
+    <span className="seg small cg-switch">
+      <button className={value === 'list' ? 'on' : ''} title={t('列表视图')} aria-label={t('列表视图')} onClick={() => onChange('list')}><Icon name="list" size={14} /></button>
+      <button className={value === 'grid' ? 'on' : ''} title={t('网格视图')} aria-label={t('网格视图')} onClick={() => onChange('grid')}><Icon name="grid" size={14} /></button>
+    </span>
   );
 }

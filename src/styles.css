@@ -916,3 +916,28 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 .side-toggle.on { background: transparent; color: var(--text-2); }
 .side-toggle:hover { background: var(--hover); }
 img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none; display: block; }
+/* card library / dataset: grid of tiles */
+.cg-switch button { padding: 3px 7px; display: inline-flex; align-items: center; }
+.ct-filters .spacer, .cv-lib-bar .spacer { flex: 1; }
+.cg-wrap { padding: 12px 14px 30px; background: #f7f7f5; }
+.cg { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.cg.compact { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.cg-card { background: #fff; border: 1px solid var(--border); border-top: 3px solid var(--tc, #888); border-radius: 8px; padding: 8px 10px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; min-width: 0; box-shadow: 0 1px 2px rgba(20,30,40,.04); transition: box-shadow .12s, border-color .12s; }
+.cg-card:hover { box-shadow: 0 3px 10px rgba(20,30,40,.08); }
+.cg-card.sel { border-color: var(--accent); border-top-color: var(--tc, #888); box-shadow: 0 0 0 2px var(--accent-soft), 0 3px 10px rgba(20,30,40,.08); }
+.cg-card.off { opacity: .6; }
+.cg-head { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.cg-kind { color: var(--tc, #888); font-weight: 650; }
+.cg-links { margin-left: auto; color: var(--text-3, #999); }
+.cg-title { font-weight: 600; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cg-paper { font-size: 11.5px; color: var(--text-3, #999); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cg-rows { margin: 2px 0 0; padding: 0 0 0 14px; font-size: 12px; color: var(--text-2); line-height: 1.5; }
+.cg-rows li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cg-rows li::marker { color: var(--tc, #888); }
+.cg-note { font-size: 12px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+.cg-foot { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3, #999); min-height: 0; }
+.cg-foot:empty { display: none; }
+.cg-foot > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-date { margin-left: auto; flex-shrink: 0; }
+.compact .cg-card { padding: 6px 8px; }
+.compact .cg-title { font-size: 12.5px; }

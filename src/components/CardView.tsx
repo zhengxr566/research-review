@@ -6,7 +6,7 @@ import { useCardTypes } from '../lib/cardTypes';
 import { ensureNets, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
 import { useMenu, useStore } from '../store';
 import GridBoard from './GridBoard';
-import CardTable from './CardTable';
+import CardTable, { LayoutSwitch, useCardLayout } from './CardTable';
 import CardPanel from './CardPanel';
 import PanelResizer from './PanelResizer';
 import Icon from './Icon';
@@ -69,6 +69,8 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
     if (id && (dockOpen || phone)) showTab('detail');
     else if (!id && phone) setDockOpenState(false); // tapping the board closes the drawer
   };
+  const [libLayout, setLibLayout] = useCardLayout('rr.cLibLayout');
+  const [dsLayout, setDsLayout] = useCardLayout('rr.cDsLayout', 'grid');
   const [panelHidden, setPanelHiddenState] = useState(() => localStorage.getItem('rr.qPanelHidden') === '1');
   const setPanelHidden = (v: boolean) => (localStorage.setItem('rr.qPanelHidden', v ? '1' : '0'), setPanelHiddenState(v));
 
@@ -194,9 +196,11 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
                     <button key={k} className={'ct-kindbtn' + (kindFilter === k ? ' on' : '')} style={k ? { ['--tc' as string]: types.find((x) => x.id === k)?.color } : undefined} onClick={() => setKindFilter(k)}>{k ? <><i />{kindLabel(k)}</> : t('全部')}</button>
                   ))}
                   <button className="mini" title={t('新卡片')} onClick={newMenu}><Icon name="plus" size={13} /></button>
+                  <div className="spacer" />
+                  <LayoutSwitch value={libLayout} onChange={setLibLayout} />
                 </div>
-                <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={onBoard} boardNames={boardNames} selected={selected} onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))} onPlace={place} onOpen={(id) => (setSelected(id), showTab('detail'))} compact />
-                <div className="muted small cv-lib-hint">{t('把行拖到白板上即可放入；双击行查看详情')}</div>
+                <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={onBoard} boardNames={boardNames} selected={selected} onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))} onPlace={place} onOpen={(id) => (setSelected(id), showTab('detail'))} compact grid={libLayout === 'grid'} />
+                <div className="muted small cv-lib-hint">{libLayout === 'grid' ? t('把卡片拖到白板上即可放入；双击查看详情') : t('把行拖到白板上即可放入；双击行查看详情')}</div>
               </div>
             ) : sel ? (
               panelFor(sel)
@@ -258,13 +262,15 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
               <button key={k} className={'ct-kindbtn' + (kindFilter === k ? ' on' : '')} style={k ? { ['--tc' as string]: types.find((x) => x.id === k)?.color } : undefined} onClick={() => setKindFilter(k)}>{k ? <><i />{kindLabel(k)}</> : t('全部类型')}</button>
             ))}
             {boardVisible && <span className="muted">{t('把行拖到右边白板上即可放入')}</span>}
+            <div className="spacer" />
+            <LayoutSwitch value={dsLayout} onChange={setDsLayout} />
           </div>
         )}
         <div className={'qv-body ' + mode}>
           {mode !== 'board' && (
             <div key={mode} className="qv-tablepane">
               {mode === 'split' && <PanelResizer storageKey="rr.w.ctable" edge="right" min={320} max={1400} />}
-              <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={dataset ? null : onBoard} boardNames={boardNames} selected={selected} onSelect={setSelected} onPlace={boardVisible ? place : undefined} compact={mode === 'split'} />
+              <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={dataset ? null : onBoard} boardNames={boardNames} selected={selected} onSelect={setSelected} onPlace={boardVisible ? place : undefined} compact={mode === 'split'} grid={dsLayout === 'grid'} />
             </div>
           )}
           {boardVisible && <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={setSelected} onOpenPdf={openPdf} focusNonce={focusNonce} filter={filter} />}
