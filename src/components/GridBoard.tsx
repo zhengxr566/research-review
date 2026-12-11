@@ -383,7 +383,7 @@ export default function GridBoard({
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', u);
   };
-  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-linkbar, .gb-zoom, .gb-hit, .gb-tag');
+  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-end, .gb-linkbar, .gb-zoom, .gb-hit, .gb-tag');
 
   const bgDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || isUi(e.target)) return;
@@ -481,6 +481,36 @@ export default function GridBoard({
           const kind = defaultKind();
           await newCardAt(kind, w.x, w.y - 20, { id: from, row: fromRow });
         }
+      },
+    );
+  };
+
+  // ---- drag either end of a selected line onto another card (or one of its entries) to re-point it ----
+  const [endDrag, setEndDrag] = useState<string | null>(null);
+  const endDown = (e: React.PointerEvent, l: CardLink, end: 'from' | 'to', fixed: Pt) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.button !== 0) return;
+    setEndDrag(l.id);
+    setConnect({ from: '', a: fixed, b: toWorld(e.clientX, e.clientY) });
+    track(
+      e,
+      (ev) => setConnect({ from: '', a: fixed, b: toWorld(ev.clientX, ev.clientY) }),
+      async (ev, moved) => {
+        setConnect(null);
+        setEndDrag(null);
+        if (!moved) return;
+        const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+        const id = el?.closest<HTMLElement>('[data-card]')?.dataset.card;
+        const row = el?.closest<HTMLElement>('[data-row]')?.dataset.row;
+        const other = end === 'from' ? l.to : l.from;
+        if (!id || id === other) return; // dropped on empty space or on the other end: no change
+        const cur = end === 'from' ? [l.from, l.fromRow] : [l.to, l.toRow];
+        if (cur[0] === id && cur[1] === row) return;
+        const bends = { ...(l.bends ?? {}) };
+        delete bends[netId]; // the old bend no longer fits the new route
+        await setLink(l.id, end === 'from' ? { from: id, fromRow: row, bends } : { to: id, toRow: row, bends });
+        onSelect(null);
       },
     );
   };
@@ -745,7 +775,7 @@ export default function GridBoard({
             const hot = selLink === l.id || (selected && (l.from === selected || l.to === selected));
             const d = 'M' + pts.map((p) => `${p.x},${p.y}`).join(' L');
             return (
-              <g key={l.id} opacity={selected && !hot ? 0.35 : 1}>
+              <g key={l.id} opacity={endDrag === l.id ? 0.3 : selected && !hot ? 0.35 : 1}>
                 <path d={d} fill="none" stroke={st.c} strokeWidth={hot ? st.w + 0.8 : st.w} strokeDasharray={st.dash} markerEnd={l.arrow === 'back' || l.arrow === 'none' ? undefined : `url(#gb-${st.m})`} markerStart={l.arrow === 'back' || l.arrow === 'both' ? `url(#gb-${st.m})` : undefined} />
                 <path className="gb-hit" d={d} onPointerDown={(e) => bendDown(e, l, vertical)} onDoubleClick={(e) => (e.stopPropagation(), editLabel(l))} onContextMenu={(e) => linkMenu(e, l)}>
                   <title>{l.label || t('双击添加文字，右键更多')}</title>
@@ -789,6 +819,15 @@ export default function GridBoard({
           ) : null,
         )}
         {routes.map(({ l, mid }) => (selLink === l.id && !l.label ? <div key={'b' + l.id} className="gb-bend" style={{ left: mid.x, top: mid.y }} title={t('拖动调整连线位置')} onPointerDown={(e) => bendDown(e, l, routes.find((r) => r.l.id === l.id)!.vertical)} /> : null))}
+        {routes.map(({ l, pts }) =>
+          selLink === l.id
+            ? (['from', 'to'] as const).map((end) => {
+                const p = end === 'from' ? pts[0] : pts[pts.length - 1];
+                const q = end === 'from' ? pts[pts.length - 1] : pts[0];
+                return <div key={'e' + end + l.id} className={'gb-end ' + end} style={{ left: p.x, top: p.y }} title={end === 'from' ? t('拖到另一张卡片，改变连线的起点') : t('拖到另一张卡片，改变连线指向')} onPointerDown={(e) => endDown(e, l, end, q)} />;
+              })
+            : null,
+        )}
         {marquee && <div className="gb-marquee" style={{ left: Math.min(marquee.a.x, marquee.b.x), top: Math.min(marquee.a.y, marquee.b.y), width: Math.abs(marquee.a.x - marquee.b.x), height: Math.abs(marquee.a.y - marquee.b.y) }} />}
       </div>
 
