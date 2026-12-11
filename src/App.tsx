@@ -192,7 +192,15 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="brand-mark"><Icon name="book" size={15} /></span>ResearchReview</div>
+        <button
+          className={'mini side-toggle' + (sideHidden ? '' : ' on')}
+          title={sideHidden ? t('展开左侧栏') : t('收起左侧栏')}
+          aria-label={sideHidden ? t('展开左侧栏') : t('收起左侧栏')}
+          onClick={() => (narrow ? setDrawer(!drawer) : useStore.getState().setWide(!wide))}
+        >
+          <Icon name="menu" size={18} />
+        </button>
+        <div className="brand"><img className="brand-mark" src={import.meta.env.BASE_URL + 'icon.svg'} alt="" />ResearchReview</div>
         <div className="tabs">
           <div className={'tab' + (activeTab === 'main' ? ' on' : '')} onClick={() => setActiveTab('main')}>
             <Icon name={view.kind === 'topic' ? 'layers' : view.kind === 'recommend' ? 'sparkle' : view.kind === 'questions' ? 'network' : 'library'} size={14} /> {mainLabel}
@@ -286,16 +294,9 @@ export default function App() {
       </header>
       <div className="body">
         <div className="main-area" style={{ display: activeTab === 'main' ? 'flex' : 'none' }}>
-          {sideHidden ? (
-            <div className="side-rail" title={t('展开左侧栏')} onClick={() => (narrow ? setDrawer(true) : useStore.getState().setWide(false))}>
-              <Icon name="chevronRight" size={14} />
-            </div>
-          ) : (
+          {sideHidden ? null : (
             <div className={'side-wrap' + (narrow ? ' drawer' : '')}>
               <Sidebar />
-              <button className="mini side-collapse" title={t('收起左侧栏')} onClick={() => (narrow ? setDrawer(false) : useStore.getState().setWide(true))}>
-                <Icon name="chevronLeft" size={14} />
-              </button>
               {!narrow && <PanelResizer storageKey="rr.w.side" edge="right" min={170} max={480} />}
             </div>
           )}

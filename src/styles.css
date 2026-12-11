@@ -911,3 +911,8 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 @media (max-width: 1100px) and (min-width: 561px) {
   .library > .details, .qv > .cv-dock.pinned, .qv > .qv-panel { max-width: 38%; min-width: 220px; }
 }
+/* top-left: three-bar toggle for the left sidebar, then the app icon */
+.side-toggle { width: 32px; height: 32px; margin: 0 4px 0 -4px; color: var(--text-2); border-radius: 8px; }
+.side-toggle.on { background: transparent; color: var(--text-2); }
+.side-toggle:hover { background: var(--hover); }
+img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none; display: block; }

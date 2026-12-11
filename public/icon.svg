@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- ResearchReview: three cards (citation, knowledge, topic) joined by right-angled lines, on ink blue -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#36596f"/>
+      <stop offset="1" stop-color="#24404f"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" opacity="0.9">
+    <path d="M230 170 H262 V236 H292"/>
+    <path d="M230 342 H262 V276 H292"/>
+  </g>
+  <g>
+    <rect x="86" y="118" width="144" height="104" rx="16" fill="#ffffff"/>
+    <path d="M102 118 H214 a16 16 0 0 1 16 16 V140 H86 V134 a16 16 0 0 1 16 -16 Z" fill="#7fae8f"/>
+    <rect x="106" y="162" width="96" height="12" rx="6" fill="#d6dde2"/>
+    <rect x="106" y="186" width="66" height="12" rx="6" fill="#d6dde2"/>
+
+    <rect x="86" y="290" width="144" height="104" rx="16" fill="#ffffff"/>
+    <path d="M102 290 H214 a16 16 0 0 1 16 16 V312 H86 V306 a16 16 0 0 1 16 -16 Z" fill="#7d9cbc"/>
+    <rect x="106" y="334" width="96" height="12" rx="6" fill="#d6dde2"/>
+    <rect x="106" y="358" width="66" height="12" rx="6" fill="#d6dde2"/>
+
+    <rect x="292" y="176" width="140" height="160" rx="18" fill="#ffffff"/>
+    <path d="M310 176 H414 a18 18 0 0 1 18 18 V204 H292 V194 a18 18 0 0 1 18 -18 Z" fill="#9b86bd"/>
+    <circle cx="318" cy="240" r="7" fill="#9b86bd"/>
+    <rect x="334" y="234" width="76" height="12" rx="6" fill="#d6dde2"/>
+    <circle cx="318" cy="272" r="7" fill="#9b86bd"/>
+    <rect x="334" y="266" width="62" height="12" rx="6" fill="#d6dde2"/>
+    <circle cx="318" cy="304" r="7" fill="#9b86bd"/>
+    <rect x="334" y="298" width="70" height="12" rx="6" fill="#d6dde2"/>
+  </g>
+</svg>

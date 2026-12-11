@@ -15,6 +15,7 @@ const P: Record<string, JSX.Element> = {
   x: <path d="M6 6l12 12M18 6 6 18" />,
   chevronRight: <path d="m9.5 6 6 6-6 6" />,
   chevronLeft: <path d="m14.5 6-6 6 6 6" />,
+  menu: (<><path d="M4 7h16" /><path d="M4 12h16" /><path d="M4 17h16" /></>),
   chevronDown: <path d="m6 9.5 6 6 6-6" />,
   file: (<><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4" /></>),
   fileText: (<><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4M9 12h6M9 15.5h6" /></>),
