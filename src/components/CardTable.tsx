@@ -66,14 +66,14 @@ export default function CardTable({
               >
                 <div className="cg-head">
                   <span className="cg-kind">{kindLabel(c.kind)}</span>
-                  {nLinks > 0 && <span className="cg-links" title={t('连线')}>⟷ {nLinks}</span>}
+                  {nLinks > 0 && <span className="cg-links" title={t('连线')}>{t('{n} 条连线', { n: nLinks })}</span>}
                 </div>
                 <div className="cg-title">{c.title || <i className="muted">{t('（无标题）')}</i>}</div>
                 {p && <div className="cg-paper">{p.title}</div>}
                 {c.rows.length > 0 && (
                   <ul className="cg-rows">
-                    {c.rows.slice(0, 4).map((r) => <li key={r.id}>{r.text}</li>)}
-                    {c.rows.length > 4 && <li className="muted">{t('…共 {n} 条', { n: c.rows.length })}</li>}
+                    {c.rows.slice(0, compact ? 2 : 3).map((r) => <li key={r.id}>{r.text}</li>)}
+                    {c.rows.length > (compact ? 2 : 3) && <li className="muted">{t('…共 {n} 条', { n: c.rows.length })}</li>}
                   </ul>
                 )}
                 {!c.rows.length && c.note && <div className="cg-note">{c.note}</div>}
