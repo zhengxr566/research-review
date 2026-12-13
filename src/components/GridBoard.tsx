@@ -13,6 +13,21 @@ const HEAD = 40;
 const ROW = 30;
 const INFO = 36; // paper line on source cards
 const BULLET = 22;
+const NOTE_LINE = 18; // topic cards show their note under the list
+const NOTE_MAX = 8;
+/** lines a topic's note takes at width w (estimated: CJK characters ~12.5px, others ~6.8px at 12px) */
+const noteLines = (note: string, w: number) => {
+  const text = note.trim();
+  if (!text) return 0;
+  const inner = Math.max(60, w - 30);
+  let n = 0;
+  for (const para of text.split('\n')) {
+    let px = 0;
+    for (const ch of para) px += /[\u2e80-\uffff]/.test(ch) ? 12.5 : 6.8;
+    n += Math.max(1, Math.ceil(px / inner));
+  }
+  return Math.min(NOTE_MAX, n);
+};
 const minH = (k: CardKind) => (k === 'source' || isList(k) ? 160 : 100);
 
 interface Box {
@@ -24,7 +39,8 @@ interface Box {
   h: number;
   ref: string; // board record id
   bullets: CardLink[]; // output cards: incoming connections, listed as bullets
-  clip?: boolean; // manual height smaller than the content
+  clip?: boolean;
+  noteLines?: number; // topic cards: lines of the note shown under the list // manual height smaller than the content
 }
 interface Pt {
   x: number;
@@ -130,13 +146,15 @@ export default function GridBoard({
       const bullets = isList(card.kind) ? links.filter((l) => l.to === card.id && cards.has(l.from)).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
       const rowsH = card.kind === 'topic' ? 0 : (card.rows.length + 1) * ROW;
-      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + 8;
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
+      const nl = card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : 0;
+      const noteH = nl ? nl * NOTE_LINE + 12 : 0;
+      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + 8;
       const need = Math.ceil(Math.max(minH(card.kind), HEAD + body) / GRID) * GRID;
       const h = sz.h ? Math.max(HEAD + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl });
     }
     return out;
   }, [placed, cards, links, dragPos, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -709,6 +727,11 @@ export default function GridBoard({
             ))}
           </ul>
         )}
+        {c.kind === 'topic' && b.noteLines ? (
+          <div className="gb-topicnote" style={{ height: b.noteLines * NOTE_LINE + 12, WebkitLineClamp: b.noteLines }} title={c.note}>
+            {c.note.trim()}
+          </div>
+        ) : null}
         {(c.kind === 'topic' ? [] : c.rows).map((r) =>
           editing?.card === c.id && editing.row === r.id ? (
             <div key={r.id} className="gb-row editing">
