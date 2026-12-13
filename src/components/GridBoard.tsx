@@ -102,6 +102,9 @@ export default function GridBoard({
   const [frameDrag, setFrameDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: Pt; b: Pt } | null>(null);
   const [boxMode, setBoxMode] = useState(false);
+  /** a card kind picked in the toolbar: the next click on the board puts a new card of that kind there */
+  const [placing, setPlacing] = useState<CardKind | null>(null);
+  const [ghost, setGhost] = useState<Pt | null>(null);
   const [editFrame, setEditFrame] = useState<string | null>(null);
   const [selFrame, setSelFrame] = useState<string | null>(null);
 
@@ -388,6 +391,21 @@ export default function GridBoard({
   const bgDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || isUi(e.target)) return;
     wrapRef.current?.focus({ preventScroll: true });
+    if (placing) {
+      const kind = placing;
+      const v0 = viewRef.current;
+      track(
+        e,
+        (ev) => setView((v) => ({ ...v, x: v0.x + ev.clientX - e.clientX, y: v0.y + ev.clientY - e.clientY })), // dragging still pans
+        async (ev, moved) => {
+          if (moved) return;
+          const w = toWorld(ev.clientX, ev.clientY);
+          setPlacing(null), setGhost(null);
+          await newCardAt(kind, snap(w.x - cardW(kind) / 2), snap(w.y - 20));
+        },
+      );
+      return;
+    }
     if (e.shiftKey || boxMode) {
       const a = toWorld(e.clientX, e.clientY);
       setMarquee({ a, b: a });
@@ -431,14 +449,6 @@ export default function GridBoard({
     const w = toWorld(e.clientX, e.clientY);
     showMenu(e, types.map((ty) => ({ label: t('新建「{k}」卡片', { k: ty.name }), onClick: () => newCardAt(ty.id, snap(w.x - cardW(ty.id) / 2), snap(w.y - 20)) })));
   };
-  /** toolbar: a new card in the middle of what is on screen */
-  const addAtCenter = async (kind: CardKind) => {
-    const el = wrapRef.current;
-    const c = el ? toWorld(el.getBoundingClientRect().left + el.clientWidth / 2, el.getBoundingClientRect().top + el.clientHeight / 3) : { x: 0, y: 0 };
-    const spot = await freeSpot(netId, kind, { x: c.x - cardW(kind) / 2, y: c.y });
-    await newCardAt(kind, spot.x, spot.y);
-  };
-
   const cardDown = (e: React.PointerEvent, b: Box) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle, .gb-size')) return;
     e.stopPropagation();
@@ -597,7 +607,7 @@ export default function GridBoard({
       if (selFrame) dropFrame(selFrame);
       else if (selLink) (dropLink(selLink), setSelLink(null));
       else if (selected && boxes.has(selected)) boxes.get(selected)!.card.kind === 'note' ? dropNote(selected) : (unplace(selected), onSelect(null));
-    } else if (e.key === 'Escape') (onSelect(null), setSelLink(null), setSelFrame(null));
+    } else if (e.key === 'Escape') (onSelect(null), setSelLink(null), setSelFrame(null), setPlacing(null), setGhost(null));
     else if (e.key === 'Enter' && selected && boxes.has(selected)) (e.preventDefault(), setEditing({ card: selected }));
   };
 
@@ -672,7 +682,7 @@ export default function GridBoard({
       <div
         key={c.id}
         data-card={c.id}
-        className={'gb-card gb-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '')}
+        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id }))}
@@ -751,7 +761,9 @@ export default function GridBoard({
   return (
     <div
       ref={wrapRef}
-      className={'gb' + (connect || boxMode ? ' connecting' : '') + (dropHint ? ' drop' : '')}
+      className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '')}
+      onPointerMove={placing ? (e) => setGhost(isUi(e.target) ? null : toWorld(e.clientX, e.clientY)) : undefined}
+      onPointerLeave={placing ? () => setGhost(null) : undefined}
       tabIndex={0}
       onPointerDown={bgDown}
       onDoubleClick={bgDouble}
@@ -828,12 +840,13 @@ export default function GridBoard({
               })
             : null,
         )}
+        {placing && ghost && <div className={'gb-ghost k-' + placing} style={{ left: snap(ghost.x - cardW(placing) / 2), top: snap(ghost.y - 20), width: cardW(placing), ['--tc' as string]: typeOf(placing).color }} />}
         {marquee && <div className="gb-marquee" style={{ left: Math.min(marquee.a.x, marquee.b.x), top: Math.min(marquee.a.y, marquee.b.y), width: Math.abs(marquee.a.x - marquee.b.x), height: Math.abs(marquee.a.y - marquee.b.y) }} />}
       </div>
 
       <div className="gb-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         {types.map((ty) => (
-          <button key={ty.id} style={{ ['--tc' as string]: ty.color }} title={t('新建「{k}」卡片；也可以双击空白处', { k: ty.name })} onClick={() => addAtCenter(ty.id)}>
+          <button key={ty.id} className={'k-' + ty.id + (placing === ty.id ? ' on' : '')} style={{ ['--tc' as string]: ty.color }} title={t('点这里，再点白板上的位置放下「{k}」卡片（Esc 取消）；也可以双击空白处', { k: ty.name })} onClick={() => (setPlacing(placing === ty.id ? null : ty.id), setGhost(null), setBoxMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
             <i />＋<span className="gb-tname"> {ty.name}</span>
           </button>
         ))}
@@ -846,6 +859,7 @@ export default function GridBoard({
         <button className="mini" onClick={fit} title={t('显示全部') + ' (F)'}>⤢</button>
         <button className="mini" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>
       </div>
+      {placing && <div className="gb-place-hint">{t('点击白板放下「{k}」卡片 · Esc 取消', { k: kindLabel(placing) })}</div>}
       {placed && !boxes.size && <div className="gb-empty">{t('用左上角的按钮或双击空白处新建卡片，也可以从右侧卡片库把卡片拖进来')}</div>}
     </div>
   );

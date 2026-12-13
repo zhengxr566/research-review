@@ -990,3 +990,22 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 /* geometry matches GridBoard's HEAD = 40 (1px border + 39px title) and ROW = 30 (26px entry + 4px gap, drawn 2px lower), so lines meet an entry at its middle */
 .gb-head, .gb-topic .gb-head { height: 39px; }
 .gb-row { margin: 0 0 4px; transform: translateY(2px); }
+/* card kinds: knowledge cards are outlined on all four sides; topic, note, citation (and custom kinds) are filled */
+.gb-card, .cg-card { --cbg: color-mix(in srgb, var(--tc) 11%, #fff); --cline: color-mix(in srgb, var(--tc) 28%, #fff); }
+.gb-card, .gb-topic, .gb-note, .gb-source, .cg-card { background: var(--cbg); border: 1px solid var(--cline); border-left: 1px solid var(--cline); }
+.gb-card:hover, .gb-card.near, .cg-card:hover { border-color: color-mix(in srgb, var(--tc) 50%, #fff); border-left-color: color-mix(in srgb, var(--tc) 50%, #fff); }
+.gb-card.k-card, .cg-card.k-card { --cbg: #fff; --cline: var(--tc); border-width: 1.5px; }
+.gb-card.k-card:hover, .gb-card.k-card.near, .cg-card.k-card:hover { border-color: var(--tc); }
+.gb-card.sel, .gb-note.sel, .cg-card.sel { border-color: var(--cline); border-left-color: var(--cline); background: var(--cbg); box-shadow: 0 0 0 2px var(--accent); }
+.gb-head { box-shadow: inset 0 -1px color-mix(in srgb, var(--tc) 18%, transparent); }
+.cg-rows, .cg-note { border-top-color: color-mix(in srgb, var(--tc) 18%, transparent); }
+.gb-row:hover { background: color-mix(in srgb, var(--tc) 8%, transparent); }
+.gb-row.editing { background: #fff; }
+.gb-card.clip::after, .gb-note.clip::after { background: linear-gradient(color-mix(in srgb, var(--cbg) 0%, transparent), var(--cbg) 65%); }
+.gb-tools i { background: color-mix(in srgb, var(--tc) 25%, #fff); border: 1px solid var(--tc); border-radius: 1px; box-sizing: border-box; }
+.gb-tools .k-card i { background: #fff; border-width: 1.5px; }
+/* placing a new card: crosshair, a dashed outline under the pointer, and a hint */
+.gb.placing, .gb.placing .gb-card { cursor: crosshair; }
+.gb-ghost { position: absolute; height: 72px; border: 1.5px dashed var(--tc); background: color-mix(in srgb, var(--tc) 8%, transparent); pointer-events: none; z-index: 6; }
+.gb-place-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #1d1c1a; color: #fff; font-size: 12px; padding: 5px 12px; border-radius: 2px; z-index: 6; pointer-events: none; white-space: nowrap; }
+@media (max-width: 700px) { .gb-place-hint { top: auto; bottom: 56px; } }

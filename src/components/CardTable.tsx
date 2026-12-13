@@ -56,7 +56,7 @@ export default function CardTable({
             return (
               <div
                 key={c.id}
-                className={'cg-card' + (selected === c.id ? ' sel' : '') + (off ? ' off' : '')}
+                className={'cg-card k-' + c.kind + (selected === c.id ? ' sel' : '') + (off ? ' off' : '')}
                 style={{ ['--tc' as string]: typeOf(c.kind).color }}
                 draggable
                 onDragStart={(e) => (e.dataTransfer.setData(DT_CARD, c.id), (e.dataTransfer.effectAllowed = 'copy'))}
