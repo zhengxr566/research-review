@@ -175,6 +175,10 @@ export default function GridBoard({
   const [frameDrag, setFrameDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: Pt; b: Pt } | null>(null);
   const [boxMode, setBoxMode] = useState(false);
+  // several cards selected together (Shift/Ctrl-click, Ctrl-drag or the 多选 tool); dragging one moves them all
+  const [multi, setMulti] = useState<Set<string>>(() => new Set());
+  const [pickMode, setPickMode] = useState(false);
+  const [groupDrag, setGroupDrag] = useState<{ ids: Set<string>; dx: number; dy: number } | null>(null);
   /** a card kind picked in the toolbar: the next click on the board puts a new card of that kind there */
   const [placing, setPlacing] = useState<CardKind | null>(null);
   /** export: drag a box over the board to save that area as a PNG */
@@ -214,11 +218,11 @@ export default function GridBoard({
       const need = Math.ceil(Math.max(minH(card.kind), HEAD + body) / GRID) * GRID;
       const h = sz.h ? Math.max(HEAD + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
-      const p = dragPos?.id === card.id ? dragPos : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
+      const p = dragPos?.id === card.id ? dragPos : groupDrag?.ids.has(card.id) ? { x: b.x + groupDrag.dx, y: b.y + groupDrag.dy } : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
       out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl });
     }
     return out;
-  }, [placed, cards, links, dragPos, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
     if (!rowId) return null;
@@ -485,6 +489,28 @@ export default function GridBoard({
       );
       return;
     }
+    if (pickMode || ((e.ctrlKey || e.metaKey) && !boxMode)) {
+      const a = toWorld(e.clientX, e.clientY);
+      setMarquee({ a, b: a });
+      let last = a;
+      const keep = e.ctrlKey || e.metaKey ? new Set(multi.size ? multi : selected && boxes.has(selected) ? [selected] : []) : new Set<string>();
+      track(
+        e,
+        (ev) => ((last = toWorld(ev.clientX, ev.clientY)), setMarquee({ a, b: last })),
+        (_ev, moved) => {
+          setMarquee(null);
+          setPickMode(false);
+          if (!moved) return void (setMulti(new Set()), onSelect(null));
+          const x1 = Math.min(a.x, last.x), x2 = Math.max(a.x, last.x), y1 = Math.min(a.y, last.y), y2 = Math.max(a.y, last.y);
+          const hit = [...boxes.values()].filter((b) => b.x < x2 && b.x + b.w > x1 && b.y < y2 && b.y + b.h > y1).map((b) => b.id);
+          const next = new Set([...keep, ...hit]);
+          setMulti(next.size > 1 ? next : new Set());
+          setSelLink(null), setSelFrame(null);
+          onSelect(next.size ? [...next].pop()! : null);
+        },
+      );
+      return;
+    }
     if (e.shiftKey || boxMode) {
       const a = toWorld(e.clientX, e.clientY);
       setMarquee({ a, b: a });
@@ -510,7 +536,7 @@ export default function GridBoard({
     track(
       e,
       (ev) => setView((v) => ({ ...v, x: v0.x + ev.clientX - e.clientX, y: v0.y + ev.clientY - e.clientY })),
-      (_ev, moved) => !moved && (onSelect(null), setSelLink(null), setSelFrame(null)),
+      (_ev, moved) => !moved && (onSelect(null), setSelLink(null), setSelFrame(null), setMulti(new Set())),
     );
   };
 
@@ -589,17 +615,35 @@ export default function GridBoard({
     if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle, .gb-size')) return;
     e.stopPropagation();
     wrapRef.current?.focus({ preventScroll: true });
-    if (selected !== b.id) onSelect(b.id);
     setSelLink(null), setSelFrame(null);
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      // add the card to the selection, or take it out
+      const next = new Set(multi.size ? multi : selected && boxes.has(selected) ? [selected] : []);
+      next.has(b.id) ? next.delete(b.id) : next.add(b.id);
+      setMulti(next.size > 1 ? next : new Set());
+      onSelect(next.has(b.id) ? b.id : next.size ? [...next].pop()! : null);
+      return;
+    }
+    const group = multi.size > 1 && multi.has(b.id) ? [...multi].map((id) => boxes.get(id)).filter((x): x is Box => !!x) : null;
+    if (!group && multi.size) setMulti(new Set());
+    if (selected !== b.id) onSelect(b.id);
     const k = viewRef.current.k;
     let last = { x: b.x, y: b.y };
     track(
       e,
       (ev) => {
         last = { x: snap(b.x + (ev.clientX - e.clientX) / k), y: snap(b.y + (ev.clientY - e.clientY) / k) };
-        setDragPos({ id: b.id, ...last });
+        if (group) setGroupDrag({ ids: new Set(group.map((g) => g.id)), dx: last.x - b.x, dy: last.y - b.y });
+        else setDragPos({ id: b.id, ...last });
       },
       async (_ev, moved) => {
+        if (group) {
+          const dx = last.x - b.x, dy = last.y - b.y;
+          if (moved && (dx || dy)) (await remember('boardCards', group.map((g) => g.ref)), await savePositions(netId, group.map((g) => ({ ref: 'c:' + g.id, x: g.x + dx, y: g.y + dy }))));
+          else if (!moved) setMulti(new Set()); // a plain click picks just this card
+          setGroupDrag(null);
+          return;
+        }
         if (moved) (await remember('boardCards', [b.ref]), await savePositions(netId, [{ ref: 'c:' + b.id, ...last }]));
         setDragPos(null);
       },
@@ -735,6 +779,22 @@ export default function GridBoard({
     if (e.key === '-' || e.key === '_') return void zoomCenter(1 / 1.2);
     if (e.key === '0') return void zoomAt(1, (wrapRef.current?.clientWidth ?? 0) / 2, (wrapRef.current?.clientHeight ?? 0) / 2);
     if (e.key === 'f' || e.key === 'F') return void fit();
+    const group = [...multi].map((id) => boxes.get(id)).filter((x): x is Box => !!x);
+    if (e.key.startsWith('Arrow') && group.length > 1) {
+      e.preventDefault();
+      const st = GRID * (e.shiftKey ? 5 : 1);
+      const dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, dy = e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0;
+      void remember('boardCards', group.map((g) => g.ref)).then(() => savePositions(netId, group.map((g) => ({ ref: 'c:' + g.id, x: g.x + dx, y: g.y + dy }))));
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && group.length > 1) {
+      void (async () => {
+        await remember('boardCards', group.map((g) => g.ref));
+        for (const g of group) g.card.kind === 'note' ? await dropNote(g.id) : await removeFromBoard(netId, g.id);
+      })();
+      setMulti(new Set()), onSelect(null);
+      return;
+    }
     if (e.key.startsWith('Arrow') && selected && boxes.has(selected)) {
       e.preventDefault();
       const b = boxes.get(selected)!;
@@ -747,7 +807,7 @@ export default function GridBoard({
       if (selFrame) dropFrame(selFrame);
       else if (selLink) (dropLink(selLink), setSelLink(null));
       else if (selected && boxes.has(selected)) boxes.get(selected)!.card.kind === 'note' ? dropNote(selected) : (unplace(selected), onSelect(null));
-    } else if (e.key === 'Escape') (onSelect(null), setSelLink(null), setSelFrame(null), setPlacing(null), setGhost(null), setExportSel(false));
+    } else if (e.key === 'Escape') (setMulti(new Set()), setPickMode(false), onSelect(null), setSelLink(null), setSelFrame(null), setPlacing(null), setGhost(null), setExportSel(false));
     else if (e.key === 'Enter' && selected && boxes.has(selected)) (e.preventDefault(), setEditing({ card: selected }));
   };
 
@@ -848,13 +908,13 @@ export default function GridBoard({
   const renderCard = (b: Box) => {
     const c = b.card;
     const p = c.paperId ? paperMap.get(c.paperId) : undefined;
-    const sel = selected === c.id;
+    const sel = selected === c.id || multi.has(c.id);
     const editTitle = editing?.card === c.id && !editing.row;
     return (
       <div
         key={c.id}
         data-card={c.id}
-        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '')}
+        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id }))}
@@ -1025,11 +1085,12 @@ export default function GridBoard({
 
       <div className="gb-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         {types.map((ty) => (
-          <button key={ty.id} className={'k-' + ty.id + (placing === ty.id ? ' on' : '')} style={{ ['--tc' as string]: ty.color }} title={t('点这里，再点白板上的位置放下「{k}」卡片（Esc 取消）；也可以双击空白处', { k: ty.name })} onClick={() => (setPlacing(placing === ty.id ? null : ty.id), setGhost(null), setBoxMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
+          <button key={ty.id} className={'k-' + ty.id + (placing === ty.id ? ' on' : '')} style={{ ['--tc' as string]: ty.color }} title={t('点这里，再点白板上的位置放下「{k}」卡片（Esc 取消）；也可以双击空白处', { k: ty.name })} onClick={() => (setPlacing(placing === ty.id ? null : ty.id), setGhost(null), setBoxMode(false), setPickMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
             <i />＋<span className="gb-tname"> {ty.name}</span>
           </button>
         ))}
-        <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框（也可以按住 Shift 拖动）')} onClick={() => setBoxMode(!boxMode)}>▭<span className="gb-tname"> {t('框选注释')}</span></button>
+        <button className={pickMode ? 'on' : ''} title={t('框选几张卡片一起移动（也可以按住 Ctrl 拖动，或按住 Shift / Ctrl 点卡片）')} onClick={() => (setPickMode(!pickMode), setBoxMode(false), setPlacing(null))}>⬚<span className="gb-tname"> {t('多选')}</span></button>
+        <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框（也可以按住 Shift 拖动）')} onClick={() => (setBoxMode(!boxMode), setPickMode(false))}>▭<span className="gb-tname"> {t('框选注释')}</span></button>
       </div>
       <div className="gb-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
