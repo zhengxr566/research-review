@@ -1043,3 +1043,6 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 /* refined palette: quieter tints, clear deep borders */
 .gb-card, .cg-card { --cbg: color-mix(in srgb, var(--tc) 9%, #fff); --cline: color-mix(in srgb, var(--tc) 55%, #fff); }
 .gb-head { box-shadow: inset 0 -1px color-mix(in srgb, var(--tc) 22%, transparent); }
+
+/* tighter rows: 24px pitch (22px row + 2px gap), centred on ROW/2 */
+.gb-row { height: 22px; margin: 0 0 2px; transform: translateY(1px); }

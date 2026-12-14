@@ -12,7 +12,7 @@ import { t } from '../i18n';
 export const DT_CARD = 'application/x-rr-card';
 
 const HEAD = 40;
-const ROW = 30;
+const ROW = 24;
 const INFO = 36; // paper line on source cards
 const BULLET = 22;
 const NOTE_LINE = 18; // topic cards show their note under the list

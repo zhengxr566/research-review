@@ -132,7 +132,7 @@ export async function freeSpot(netId: string, kind: CardKind, near?: { x: number
   const onBoard = placed.filter((b) => cards.has(b.ref.slice(2)));
   const rects = onBoard.map((b) => {
     const c = cards.get(b.ref.slice(2))!;
-    return { x: b.x, y: b.y, w: b.w ?? cardW(c.kind), h: 60 + Math.max(c.rows.length, c.kind === 'source' || isList(c.kind) ? 4 : 1) * 30 };
+    return { x: b.x, y: b.y, w: b.w ?? cardW(c.kind), h: 60 + Math.max(c.rows.length, c.kind === 'source' || isList(c.kind) ? 4 : 1) * 24 };
   });
   let x: number, y: number;
   if (near) ({ x, y } = near);
