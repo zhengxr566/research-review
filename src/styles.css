@@ -1054,3 +1054,7 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb.sizing .gb-card:hover > .gb-size-b { background: linear-gradient(transparent 2px, color-mix(in srgb, var(--tc) 45%, transparent) 2px, color-mix(in srgb, var(--tc) 45%, transparent) 4px, transparent 4px); }
 .gb.sizing .gb-card:hover > .gb-size-r { background: linear-gradient(90deg, transparent 2px, color-mix(in srgb, var(--tc) 45%, transparent) 2px, color-mix(in srgb, var(--tc) 45%, transparent) 4px, transparent 4px); }
 .gb.sizing .gb-card > .gb-handle { opacity: 0 !important; pointer-events: none; }
+
+/* a card shown without its title: content starts right under the top border (2px border + 6px = HEAD_NONE 8) */
+.gb-card.notitle { padding-top: 6px; }
+.cp-notitle { display: flex; align-items: center; gap: 6px; margin: -4px 0 8px; cursor: pointer; }

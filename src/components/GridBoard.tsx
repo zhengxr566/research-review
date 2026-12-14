@@ -12,6 +12,7 @@ import { t } from '../i18n';
 export const DT_CARD = 'application/x-rr-card';
 
 const HEAD = 40;
+const HEAD_NONE = 8; // a card shown without its title: just the top padding
 const ROW = 24;
 const INFO = 36; // paper line on source cards
 const BULLET = 22;
@@ -97,6 +98,7 @@ interface Box {
   ref: string; // board record id
   bullets: CardLink[]; // output cards: incoming connections, listed as bullets
   clip?: boolean;
+  head: number; // height above the content: HEAD, or HEAD_NONE without a title
   noteLines?: number; // topic cards: lines of the note shown under the list // manual height smaller than the content
 }
 interface Pt {
@@ -223,11 +225,12 @@ export default function GridBoard({
       const nl = card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
       const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + 8;
-      const need = Math.ceil(Math.max(minH(card.kind), HEAD + body) / GRID) * GRID;
-      const h = sz.h ? Math.max(HEAD + 20, snap(sz.h)) : need;
+      const head = card.noTitle ? HEAD_NONE : HEAD;
+      const need = Math.ceil(Math.max(card.noTitle ? 40 : minH(card.kind), head + body) / GRID) * GRID;
+      const h = sz.h ? Math.max(head + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : groupDrag?.ids.has(card.id) ? { x: b.x + groupDrag.dx, y: b.y + groupDrag.dy } : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, head });
     }
     return out;
   }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -236,7 +239,7 @@ export default function GridBoard({
     if (!rowId) return null;
     const i = b.card.rows.findIndex((r) => r.id === rowId);
     if (i < 0) return null;
-    const base = HEAD + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
+    const base = b.head + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
     return Math.min(b.y + base + i * ROW + ROW / 2, b.y + b.h - 10);
   };
 
@@ -740,6 +743,7 @@ export default function GridBoard({
     const items: MenuItem[] = [
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
       ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
+      { label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) },
       ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),
       { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },
       ...(c.paperId && paperMap.get(c.paperId)?.hasFile ? [{ label: t('阅读 PDF'), onClick: () => onOpenPdf(c.paperId!) }] : []),
@@ -845,12 +849,12 @@ export default function GridBoard({
         let pa = pt(A, sa, l.fromRow);
         if (!l.fromRow && horiz(sa) && A.bullets.some((x) => x.id === l.id)) {
           const i = A.bullets.findIndex((x) => x.id === l.id);
-          pa = { x: pa.x, y: Math.min(A.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2, A.y + A.h - 10) };
+          pa = { x: pa.x, y: Math.min(A.y + A.head + 10 + Math.max(0, i) * BULLET + BULLET / 2, A.y + A.h - 10) };
         }
         let pb = pt(B, sb, l.toRow);
         if (!l.toRow && horiz(sb) && B.bullets.some((x) => x.id === l.id)) {
           const i = B.bullets.findIndex((x) => x.id === l.id);
-          pb = { x: pb.x, y: Math.min(B.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10) };
+          pb = { x: pb.x, y: Math.min(B.y + B.head + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10) };
         }
         // from a listed topic straight across when the other card is level with that entry
         if (!l.fromRow && A.bullets.some((x) => x.id === l.id) && horiz(sa) && !l.toRow && horiz(sb) && !B.bullets.some((x) => x.id === l.id) && pa.y >= B.y + 12 && pa.y <= B.y + B.h - 12) pb = { x: pb.x, y: pa.y };
@@ -864,12 +868,12 @@ export default function GridBoard({
         continue;
       }
       const ai = A.bullets.findIndex((x) => x.id === l.id);
-      const ay = rowY(A, l.fromRow) ?? (ai >= 0 ? Math.min(A.y + HEAD + 10 + ai * BULLET + BULLET / 2, A.y + A.h - 10) : A.y + A.h / 2);
+      const ay = rowY(A, l.fromRow) ?? (ai >= 0 ? Math.min(A.y + A.head + 10 + ai * BULLET + BULLET / 2, A.y + A.h - 10) : A.y + A.h / 2);
       let by: number;
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
         const i = B.bullets.findIndex((x) => x.id === l.id);
-        by = Math.min(B.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
-      } else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, HEAD + 20);
+        by = Math.min(B.y + B.head + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
+      } else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, B.head + 20);
       let pts: Pt[];
       const below = B.y >= A.y + A.h + 20 && B.x < A.x + A.w && B.x + B.w > A.x;
       const above = A.y >= B.y + B.h + 20 && B.x < A.x + A.w && B.x + B.w > A.x;
@@ -922,19 +926,19 @@ export default function GridBoard({
       <div
         key={c.id}
         data-card={c.id}
-        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '')}
+        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle ? ' notitle' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
-        onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id }))}
+        onDoubleClick={async (e) => (e.stopPropagation(), setEditing(c.noTitle && c.kind !== 'topic' ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
         onContextMenu={(e) => cardMenu(e, b)}
       >
-        <div className="gb-head" title={c.title}>
+        {!c.noTitle && <div className="gb-head" title={c.title}>
           {editTitle ? (
             <InlineEdit value={c.title} placeholder={t('标题')} onDone={(v) => (setEditing(null), v !== null && v.trim() !== c.title && updateCard(c.id, { title: v.trim() }))} />
           ) : (
             <span>{c.title || <i className="gb-ph">{kindLabel(c.kind)}</i>}</span>
           )}
-        </div>
+        </div>}
         {c.kind === 'source' && c.paperId && (
           <div className="gb-info" title={p?.title}>
             {p ? p.title : t('（文献已删除）')}

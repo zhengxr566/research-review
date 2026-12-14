@@ -152,6 +152,7 @@ export interface Card {
   rows: CardRow[];
   note: string;
   paperId?: string; // source cards: the library paper it stands for
+  noTitle?: boolean; // the title is kept but not shown on the board
   createdAt: number;
   updatedAt: number;
 }

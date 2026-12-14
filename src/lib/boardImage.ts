@@ -6,7 +6,7 @@
 import type { Card, CardLink } from '../db';
 
 type Pt = { x: number; y: number };
-export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; noteLines?: number; clip?: boolean };
+export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean };
 export type ImgRoute = { l: CardLink; pts: Pt[]; st: { c: string; w: number; dash?: string; m: string }; mid: Pt };
 export type ImgFrame = { x: number; y: number; w: number; h: number; text?: string };
 export type ImgInput = {
@@ -157,13 +157,15 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
     ctx.stroke();
     ctx.clip(); // long content stays inside the card
     const px = b.x + 7, inner = b.w - 14;
-    // title
-    ctx.font = font(c.kind === 'topic' ? 15 : c.kind === 'note' ? 14 : 14.5, 700);
-    ctx.fillStyle = '#1d1c1a';
-    ctx.fillText(fit(ctx, c.title || inp.kindName(c.kind), inner), px, b.y + 20);
-    ctx.fillStyle = mix(tc, 0.22);
-    ctx.fillRect(px, b.y + geo.HEAD - 1, inner, 1);
-    let y = b.y + geo.HEAD;
+    // title (unless the card is shown without one)
+    if (!c.noTitle) {
+      ctx.font = font(c.kind === 'topic' ? 15 : c.kind === 'note' ? 14 : 14.5, 700);
+      ctx.fillStyle = '#1d1c1a';
+      ctx.fillText(fit(ctx, c.title || inp.kindName(c.kind), inner), px, b.y + 20);
+      ctx.fillStyle = mix(tc, 0.22);
+      ctx.fillRect(px, b.y + geo.HEAD - 1, inner, 1);
+    }
+    let y = b.y + b.head;
     // source: the paper
     if (c.kind === 'source' && c.paperId) {
       ctx.font = font(11);

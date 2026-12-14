@@ -72,6 +72,9 @@ export default function CardPanel({
         {types.map((ty) => <button key={ty.id} className={c.kind === ty.id ? 'on' : ''} style={c.kind === ty.id ? { background: ty.color, borderColor: ty.color, color: '#fff' } : undefined} onClick={() => updateCard(c.id, { kind: ty.id })}>{ty.name}</button>)}
       </div>
       <Field key={'t' + c.id} className="cp-title" value={c.title} placeholder={t('标题')} onSave={(v) => updateCard(c.id, { title: v.trim() })} />
+      <label className="cp-notitle small muted">
+        <input type="checkbox" checked={!c.noTitle} onChange={(e) => updateCard(c.id, { noTitle: e.target.checked ? undefined : true })} /> {t('在白板上显示标题')}
+      </label>
 
       {c.kind === 'source' && (
         <div className="field">
