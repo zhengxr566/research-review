@@ -178,6 +178,14 @@ export default function GridBoard({
   // several cards selected together (Shift/Ctrl-click, Ctrl-drag or the 多选 tool); dragging one moves them all
   const [multi, setMulti] = useState<Set<string>>(() => new Set());
   const [pickMode, setPickMode] = useState(false);
+  // card edges resize only while Ctrl (⌘) is held, so they never get in the way of the connection points on the same edges
+  const [sizeKey, setSizeKey] = useState(false);
+  useEffect(() => {
+    const on = (e: KeyboardEvent | PointerEvent) => setSizeKey(e.ctrlKey || e.metaKey);
+    const off = () => setSizeKey(false);
+    window.addEventListener('keydown', on), window.addEventListener('keyup', on), window.addEventListener('pointermove', on), window.addEventListener('blur', off);
+    return () => (window.removeEventListener('keydown', on), window.removeEventListener('keyup', on), window.removeEventListener('pointermove', on), window.removeEventListener('blur', off));
+  }, []);
   const [groupDrag, setGroupDrag] = useState<{ ids: Set<string>; dx: number; dy: number } | null>(null);
   /** a card kind picked in the toolbar: the next click on the board puts a new card of that kind there */
   const [placing, setPlacing] = useState<CardKind | null>(null);
@@ -988,8 +996,8 @@ export default function GridBoard({
         {(['t', 'r', 'b', 'l'] as const).map((side) => (
           <span key={side} className={'gb-handle s-' + side} title={t('拖到另一张卡片或其中一条上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, c.id, undefined, side)} />
         ))}
-        <span className="gb-size-r" title={t('拖动调整宽度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'x')} />
-        <span className="gb-size-b" title={t('拖动调整高度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'y')} />
+        <span className="gb-size-r" title={t('按住 Ctrl 拖动调整宽度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'x')} />
+        <span className="gb-size-b" title={t('按住 Ctrl 拖动调整高度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'y')} />
         <span className="gb-size" title={t('拖动调整大小')} onPointerDown={(e) => sizeDown(e, b)} />
       </div>
     );
@@ -1000,7 +1008,7 @@ export default function GridBoard({
   return (
     <div
       ref={wrapRef}
-      className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '')}
+      className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '') + (sizeKey ? ' sizing' : '')}
       onPointerMove={placing ? (e) => setGhost(isUi(e.target) ? null : toWorld(e.clientX, e.clientY)) : undefined}
       onPointerLeave={placing ? () => setGhost(null) : undefined}
       tabIndex={0}

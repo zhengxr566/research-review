@@ -1046,3 +1046,11 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 
 /* tighter rows: 24px pitch (22px row + 2px gap), centred on ROW/2 */
 .gb-row { height: 22px; margin: 0 0 2px; transform: translateY(1px); }
+
+/* edges resize only with Ctrl held; without it the connection points on those edges are free */
+.gb-size-r, .gb-size-b { pointer-events: none; }
+.gb-card:hover > .gb-size-b, .gb-card.sel > .gb-size-b { background: none; }
+.gb.sizing .gb-size-r, .gb.sizing .gb-size-b { pointer-events: auto; }
+.gb.sizing .gb-card:hover > .gb-size-b { background: linear-gradient(transparent 2px, color-mix(in srgb, var(--tc) 45%, transparent) 2px, color-mix(in srgb, var(--tc) 45%, transparent) 4px, transparent 4px); }
+.gb.sizing .gb-card:hover > .gb-size-r { background: linear-gradient(90deg, transparent 2px, color-mix(in srgb, var(--tc) 45%, transparent) 2px, color-mix(in srgb, var(--tc) 45%, transparent) 4px, transparent 4px); }
+.gb.sizing .gb-card > .gb-handle { opacity: 0 !important; pointer-events: none; }
