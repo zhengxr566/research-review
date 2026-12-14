@@ -18,6 +18,9 @@ const INFO = 36; // paper line on source cards
 const BULLET = 22;
 const NOTE_LINE = 18; // topic cards show their note under the list
 const NOTE_MAX = 8;
+const TEXT_MAX = 40; // a card in text form shows up to this many lines of its note
+/** a card shown as a free-text note instead of entries (topics always list) */
+const isText = (c: Card) => !!c.asText && c.kind !== 'topic';
 /** the side of box b nearest to point w */
 const nearestSide = (b: { x: number; y: number; w: number; h: number }, w: Pt): Side => {
   const d: [Side, number][] = [['t', Math.abs(w.y - b.y)], ['b', Math.abs(w.y - (b.y + b.h))], ['l', Math.abs(w.x - b.x)], ['r', Math.abs(w.x - (b.x + b.w))]];
@@ -74,7 +77,7 @@ const sideRoute = (a: Pt, sa: Side, b: Pt, sb: Side, A: { x: number; y: number; 
 };
 
 /** lines a topic's note takes at width w (estimated: CJK characters ~12.5px, others ~6.8px at 12px) */
-const noteLines = (note: string, w: number) => {
+const noteLines = (note: string, w: number, max = NOTE_MAX) => {
   const text = note.trim();
   if (!text) return 0;
   const inner = Math.max(60, w - 30);
@@ -84,7 +87,7 @@ const noteLines = (note: string, w: number) => {
     for (const ch of para) px += /[\u2e80-\uffff]/.test(ch) ? 12.5 : 6.8;
     n += Math.max(1, Math.ceil(px / inner));
   }
-  return Math.min(NOTE_MAX, n);
+  return Math.min(max, n);
 };
 const minH = (k: CardKind) => (k === 'source' || isList(k) ? 160 : 100);
 
@@ -168,7 +171,7 @@ export default function GridBoard({
   const viewRef = useRef(view);
   viewRef.current = view;
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
-  const [editing, setEditing] = useState<{ card: string; row?: string } | null>(null);
+  const [editing, setEditing] = useState<{ card: string; row?: string; text?: boolean } | null>(null);
   const [selLink, setSelLink] = useState<string | null>(null);
   const [connect, setConnect] = useState<{ from: string; fromRow?: string; a: Pt; b: Pt } | null>(null);
   const [dropHint, setDropHint] = useState(false);
@@ -220,9 +223,10 @@ export default function GridBoard({
       const listedIn = (l: CardLink) => { const f = cards.get(l.from), to = cards.get(l.to); return !!f && !!to && (isList(f.kind) && isList(to.kind) ? l.from : l.to) === card.id; };
       const bullets = isList(card.kind) ? links.filter(listedIn).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
-      const rowsH = card.kind === 'topic' ? 0 : (card.rows.length + 1) * ROW;
+      const txt = isText(card);
+      const rowsH = card.kind === 'topic' || txt ? 0 : (card.rows.length + 1) * ROW;
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
-      const nl = card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : 0;
+      const nl = card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
       const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + 8;
       const head = card.noTitle ? HEAD_NONE : HEAD;
@@ -236,7 +240,7 @@ export default function GridBoard({
   }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
-    if (!rowId) return null;
+    if (!rowId || isText(b.card)) return null;
     const i = b.card.rows.findIndex((r) => r.id === rowId);
     if (i < 0) return null;
     const base = b.head + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
@@ -743,6 +747,7 @@ export default function GridBoard({
     const items: MenuItem[] = [
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
       ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
+      ...(c.kind !== 'topic' ? [{ label: c.asText ? t('改为条目') : t('改为文本笔记'), onClick: () => updateCard(c.id, { asText: c.asText ? undefined : true }) }] : []),
       { label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) },
       ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),
       { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },
@@ -921,7 +926,9 @@ export default function GridBoard({
     const c = b.card;
     const p = c.paperId ? paperMap.get(c.paperId) : undefined;
     const sel = selected === c.id || multi.has(c.id);
-    const editTitle = editing?.card === c.id && !editing.row;
+    const editTitle = editing?.card === c.id && !editing.row && !editing.text;
+    const txt = isText(c);
+    const editText = txt && editing?.card === c.id && !!editing.text;
     return (
       <div
         key={c.id}
@@ -929,7 +936,7 @@ export default function GridBoard({
         className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle ? ' notitle' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
-        onDoubleClick={async (e) => (e.stopPropagation(), setEditing(c.noTitle && c.kind !== 'topic' ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
+        onDoubleClick={async (e) => (e.stopPropagation(), setEditing(txt && !(e.target as HTMLElement).closest('.gb-head') ? { card: c.id, text: true } : c.noTitle && c.kind !== 'topic' ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
         onContextMenu={(e) => cardMenu(e, b)}
       >
         {!c.noTitle && <div className="gb-head" title={c.title}>
@@ -953,12 +960,14 @@ export default function GridBoard({
             ))}
           </ul>
         )}
-        {c.kind === 'topic' && b.noteLines ? (
-          <div className="gb-topicnote" style={{ height: b.noteLines * NOTE_LINE + 12, WebkitLineClamp: b.noteLines }} title={c.note}>
-            {c.note.trim()}
+        {editText ? (
+          <TextEdit value={c.note} placeholder={t('写笔记…（Ctrl+Enter 或点外面保存，Esc 取消）')} onDone={(v) => (setEditing(null), v !== null && v !== c.note && updateCard(c.id, { note: v }))} />
+        ) : (c.kind === 'topic' || txt) && b.noteLines ? (
+          <div className={'gb-topicnote' + (txt ? ' gb-textnote' : '')} style={{ height: b.noteLines * NOTE_LINE + 12, WebkitLineClamp: b.noteLines }} title={c.note}>
+            {c.note.trim() || <i className="gb-ph">{t('双击写笔记')}</i>}
           </div>
         ) : null}
-        {(c.kind === 'topic' ? [] : c.rows).map((r) =>
+        {(c.kind === 'topic' || txt ? [] : c.rows).map((r) =>
           editing?.card === c.id && editing.row === r.id ? (
             <div key={r.id} className="gb-row editing">
               <InlineEdit
@@ -988,7 +997,7 @@ export default function GridBoard({
             </div>
           ),
         )}
-        {c.kind !== 'topic' && (
+        {c.kind !== 'topic' && !txt && (
           <div
             className="gb-row add"
             onPointerDown={(e) => e.stopPropagation()}
@@ -1129,6 +1138,34 @@ export default function GridBoard({
 }
 
 /** in-place editor: Enter saves (and asks for the next row), Esc cancels, clicking away saves */
+/** multi-line editor for a card in text form */
+function TextEdit({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone: (v: string | null) => void }) {
+  const [v, setV] = useState(value);
+  const done = useRef(false);
+  const finish = (r: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(r);
+  };
+  return (
+    <textarea
+      className="gb-textedit"
+      autoFocus
+      value={v}
+      placeholder={placeholder}
+      onChange={(e) => setV(e.target.value)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={() => finish(v)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') finish(null);
+        else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finish(v);
+      }}
+    />
+  );
+}
+
 function InlineEdit({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone: (v: string | null, next?: boolean) => void }) {
   const [v, setV] = useState(value);
   const ref = useRef<HTMLInputElement>(null);

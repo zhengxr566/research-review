@@ -184,7 +184,7 @@ export async function boardMarkdown(netId: string) {
     if (c.note) out.push(c.note, '');
     const srcIn = links.filter((l) => l.to === c.id && !l.toRow && byId.get(l.from)?.kind === 'source').map((l) => cite(l.from));
     if (srcIn.length) out.push(t('来源：') + srcIn.join(' '), '');
-    for (const r of c.rows) {
+    for (const r of c.asText ? [] : c.rows) {
       const cs = links.filter((l) => l.to === c.id && l.toRow === r.id).map((l) => cite(l.from)).filter(Boolean);
       out.push(`- ${r.text}${cs.length ? ' ' + cs.join(' ') : ''}`);
     }

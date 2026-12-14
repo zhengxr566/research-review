@@ -101,6 +101,13 @@ export default function CardPanel({
       )}
 
       {c.kind !== 'topic' && (
+        <div className="seg cp-form">
+          <button className={c.asText ? '' : 'on'} onClick={() => updateCard(c.id, { asText: undefined })}>{t('条目')}</button>
+          <button className={c.asText ? 'on' : ''} onClick={() => updateCard(c.id, { asText: true })}>{t('文本笔记')}</button>
+        </div>
+      )}
+
+      {c.kind !== 'topic' && !c.asText && (
         <div className="field">
           <span>{t('条目')} {c.rows.length || ''}</span>
           {c.rows.map((r, i) => (
@@ -122,8 +129,8 @@ export default function CardPanel({
       )}
 
       <label className="field">
-        <span>{t('笔记')}</span>
-        <Field key={'n' + c.id} value={c.note} rows={4} placeholder={t('对这张卡片的理解、疑问…')} onSave={(v) => updateCard(c.id, { note: v })} />
+        <span>{c.asText && c.kind !== 'topic' ? t('文本笔记（显示在卡片上）') : t('笔记')}</span>
+        <Field key={'n' + c.id} value={c.note} rows={c.asText && c.kind !== 'topic' ? 8 : 4} placeholder={t('对这张卡片的理解、疑问…')} onSave={(v) => updateCard(c.id, { note: v })} />
       </label>
 
       <div className="field">

@@ -187,14 +187,14 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
       y += 10;
     }
     // topic: its note
-    if (c.kind === 'topic' && b.noteLines) {
+    if ((c.kind === 'topic' || c.asText) && b.noteLines) {
       ctx.font = font(12);
       ctx.fillStyle = '#3b3934';
       wrap(ctx, c.note.trim(), inner - 8, b.noteLines).forEach((ln, i) => ctx.fillText(ln, px + 4, y + 6 + geo.NOTE_LINE / 2 + i * geo.NOTE_LINE));
       y += b.noteLines * geo.NOTE_LINE + 12;
     }
     // entries
-    if (c.kind !== 'topic') {
+    if (c.kind !== 'topic' && !c.asText) {
       for (const r of c.rows) {
         const cy = y + geo.ROW / 2;
         ctx.fillStyle = tc;

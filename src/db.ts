@@ -153,6 +153,7 @@ export interface Card {
   note: string;
   paperId?: string; // source cards: the library paper it stands for
   noTitle?: boolean; // the title is kept but not shown on the board
+  asText?: boolean; // shown as a free-text note (its note) instead of entries; the entries are kept
   createdAt: number;
   updatedAt: number;
 }
