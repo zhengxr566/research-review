@@ -1,6 +1,6 @@
 /** Knowledge cards: the card dataset, connections between cards, and their place on the boards (card networks). */
 import { nanoid } from 'nanoid';
-import { db, type BoardCard, type Card, type CardKind, type CardLink, type Paper } from '../db';
+import { db, type BoardCard, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
 import { authorShort } from './citation';
 import { cardId as boardId } from './board';
 import { t } from '../i18n';
@@ -77,7 +77,7 @@ export async function moveRow(cardId: string, rowId: string, dir: -1 | 1) {
   await updateCard(cardId, { rows });
 }
 
-export async function linkCards(from: string, to: string, opts: { fromRow?: string; toRow?: string; label?: string; tone?: 'refutes'; id?: string } = {}) {
+export async function linkCards(from: string, to: string, opts: { fromRow?: string; toRow?: string; fromSide?: Side; toSide?: Side; label?: string; tone?: 'refutes'; id?: string } = {}) {
   if (from === to) return null;
   const dup = await db.cardLinks.where('from').equals(from).filter((l) => l.to === to && (l.fromRow ?? '') === (opts.fromRow ?? '') && (l.toRow ?? '') === (opts.toRow ?? '')).first();
   if (dup) return dup.id;
@@ -86,6 +86,8 @@ export async function linkCards(from: string, to: string, opts: { fromRow?: stri
   if (opts.fromRow) link.fromRow = opts.fromRow;
   if (opts.toRow) link.toRow = opts.toRow;
   if (opts.tone) link.tone = opts.tone;
+  if (opts.fromSide && !opts.fromRow) link.fromSide = opts.fromSide;
+  if (opts.toSide && !opts.toRow) link.toSide = opts.toSide;
   await db.cardLinks.put(link);
   return id;
 }

@@ -157,6 +157,7 @@ export interface Card {
 }
 
 /** A connection between two cards (optionally from / into one row of a card); shown on every board that has both */
+export type Side = 't' | 'r' | 'b' | 'l';
 export interface CardLink {
   id: string;
   from: string; // card ids
@@ -168,6 +169,8 @@ export interface CardLink {
   arrow?: 'back' | 'both' | 'none'; // default: an arrow at the target end
   dash?: 'solid' | 'dashed'; // default: decided by the kinds of the two cards
   bends?: Record<string, number>; // per board: where the line's middle segment was dragged to
+  fromSide?: Side; // which side of the card the line leaves / enters (unset: chosen automatically)
+  toSide?: Side;
   createdAt: number;
 }
 

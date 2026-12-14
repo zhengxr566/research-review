@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { db, type Card, type CardKind, type CardLink, type Paper } from '../db';
+import { db, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
 import { addFrame, addRow, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { savePositions } from '../lib/board';
@@ -15,6 +15,61 @@ const INFO = 36; // paper line on source cards
 const BULLET = 22;
 const NOTE_LINE = 18; // topic cards show their note under the list
 const NOTE_MAX = 8;
+/** the side of box b nearest to point w */
+const nearestSide = (b: { x: number; y: number; w: number; h: number }, w: Pt): Side => {
+  const d: [Side, number][] = [['t', Math.abs(w.y - b.y)], ['b', Math.abs(w.y - (b.y + b.h))], ['l', Math.abs(w.x - b.x)], ['r', Math.abs(w.x - (b.x + b.w))]];
+  return d.sort((a, z) => a[1] - z[1])[0][0];
+};
+const DIR: Record<Side, Pt> = { t: { x: 0, y: -1 }, b: { x: 0, y: 1 }, l: { x: -1, y: 0 }, r: { x: 1, y: 0 } };
+const horiz = (s: Side) => s === 'l' || s === 'r';
+/**
+ * Right-angled route from point a (leaving side sa) to point b (entering side sb).
+ * bend: a dragged position for the middle segment, used when the route has one.
+ */
+const sideRoute = (a: Pt, sa: Side, b: Pt, sb: Side, A: { x: number; y: number; w: number; h: number }, B: { x: number; y: number; w: number; h: number }, bend?: number): Pt[] => {
+  const G = 20;
+  const da = DIR[sa], db_ = DIR[sb];
+  const ea = { x: a.x + da.x * G, y: a.y + da.y * G }; // a short stub straight out of each side
+  const eb = { x: b.x + db_.x * G, y: b.y + db_.y * G };
+  if (horiz(sa) && horiz(sb)) {
+    const forward = (sa === 'r' && sb === 'l' && ea.x <= eb.x) || (sa === 'l' && sb === 'r' && ea.x >= eb.x);
+    if (forward) {
+      const lo = Math.min(a.x, b.x) + 10, hi = Math.max(a.x, b.x) - 10;
+      const mx = bend !== undefined && bend >= lo && bend <= hi ? bend : snap((a.x + b.x) / 2);
+      return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
+    }
+    if (sa === sb) {
+      const mx = sa === 'r' ? Math.max(ea.x, eb.x) : Math.min(ea.x, eb.x);
+      return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
+    }
+    // the sides face away from each other: go round through the gap between the cards (or below both)
+    const gapTop = Math.min(A.y + A.h, B.y + B.h), gapBot = Math.max(A.y, B.y);
+    const my = bend ?? (gapBot - gapTop >= 20 ? snap((gapTop + gapBot) / 2) : Math.max(A.y + A.h, B.y + B.h) + G);
+    return [a, ea, { x: ea.x, y: my }, { x: eb.x, y: my }, eb, b];
+  }
+  if (!horiz(sa) && !horiz(sb)) {
+    const forward = (sa === 'b' && sb === 't' && ea.y <= eb.y) || (sa === 't' && sb === 'b' && ea.y >= eb.y);
+    if (forward) {
+      const lo = Math.min(a.y, b.y) + 10, hi = Math.max(a.y, b.y) - 10;
+      const my = bend !== undefined && bend >= lo && bend <= hi ? bend : snap((a.y + b.y) / 2);
+      return [a, { x: a.x, y: my }, { x: b.x, y: my }, b];
+    }
+    if (sa === sb) {
+      const my = sa === 'b' ? Math.max(ea.y, eb.y) : Math.min(ea.y, eb.y);
+      return [a, { x: a.x, y: my }, { x: b.x, y: my }, b];
+    }
+    const gapL = Math.min(A.x + A.w, B.x + B.w), gapR = Math.max(A.x, B.x);
+    const mx = bend ?? (gapR - gapL >= 20 ? snap((gapL + gapR) / 2) : Math.max(A.x + A.w, B.x + B.w) + G);
+    return [a, ea, { x: mx, y: ea.y }, { x: mx, y: eb.y }, eb, b];
+  }
+  // one side horizontal, the other vertical: a single corner when it fits, else via the two stubs
+  const corner = horiz(sa) ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+  const okA = horiz(sa) ? Math.sign(corner.x - a.x) === da.x : Math.sign(corner.y - a.y) === da.y;
+  const okB = horiz(sb) ? Math.sign(corner.x - b.x) === db_.x : Math.sign(corner.y - b.y) === db_.y;
+  if (okA && okB) return [a, corner, b];
+  return horiz(sa) ? [a, ea, { x: ea.x, y: eb.y }, eb, b] : [a, ea, { x: eb.x, y: ea.y }, eb, b];
+};
+
 /** lines a topic's note takes at width w (estimated: CJK characters ~12.5px, others ~6.8px at 12px) */
 const noteLines = (note: string, w: number) => {
   const text = note.trim();
@@ -453,10 +508,10 @@ export default function GridBoard({
     );
   };
 
-  const newCardAt = async (kind: CardKind, x: number, y: number, from?: { id: string; row?: string }) => {
+  const newCardAt = async (kind: CardKind, x: number, y: number, from?: { id: string; row?: string; side?: Side }) => {
     const id = await createCard(kind);
     await placeCard(netId, id, x, y);
-    if (from) await linkCards(from.id, id, { fromRow: from.row });
+    if (from) await linkCards(from.id, id, { fromRow: from.row, fromSide: from.side, toSide: from.side ? ({ t: 'b', b: 't', l: 'r', r: 'l' } as const)[from.side] : undefined });
     onSelect(id);
     setEditing({ card: id });
     return id;
@@ -488,7 +543,7 @@ export default function GridBoard({
     );
   };
 
-  const handleDown = (e: React.PointerEvent, from: string, fromRow?: string) => {
+  const handleDown = (e: React.PointerEvent, from: string, fromRow?: string, fromSide?: Side) => {
     e.stopPropagation();
     e.preventDefault();
     const a = toWorld(e.clientX, e.clientY);
@@ -503,11 +558,13 @@ export default function GridBoard({
         const to = el?.closest<HTMLElement>('[data-card]')?.dataset.card;
         const toRow = el?.closest<HTMLElement>('[data-row]')?.dataset.row;
         if (to && to !== from) {
-          await linkCards(from, to, { fromRow, toRow });
+          const tb = boxes.get(to);
+          const toSide = !toRow && fromSide && tb ? nearestSide(tb, toWorld(ev.clientX, ev.clientY)) : undefined;
+          await linkCards(from, to, { fromRow, toRow, fromSide, toSide });
         } else if (!to) {
           const w = toWorld(ev.clientX, ev.clientY);
           const kind = defaultKind();
-          await newCardAt(kind, w.x, w.y - 20, { id: from, row: fromRow });
+          await newCardAt(kind, w.x, w.y - 20, { id: from, row: fromRow, side: fromSide });
         }
       },
     );
@@ -537,7 +594,9 @@ export default function GridBoard({
         if (cur[0] === id && cur[1] === row) return;
         const bends = { ...(l.bends ?? {}) };
         delete bends[netId]; // the old bend no longer fits the new route
-        await setLink(l.id, end === 'from' ? { from: id, fromRow: row, bends } : { to: id, toRow: row, bends });
+        const tb = boxes.get(id);
+        const side = !row && tb ? nearestSide(tb, toWorld(ev.clientX, ev.clientY)) : undefined;
+        await setLink(l.id, end === 'from' ? { from: id, fromRow: row, fromSide: side, bends } : { to: id, toRow: row, toSide: side, bends });
         onSelect(null);
       },
     );
@@ -642,6 +701,31 @@ export default function GridBoard({
       if (!A || !B) continue;
       const base = styleOf(l, A.card, B.card);
       const st = l.dash === 'solid' ? { ...base, dash: undefined } : l.dash === 'dashed' ? { ...base, dash: base.dash ?? '7 5' } : base;
+      if (l.fromSide || l.toSide) {
+        const pt = (X: Box, side: Side, row?: string): Pt => {
+          const ry = rowY(X, row);
+          if (side === 't') return { x: X.x + X.w / 2, y: X.y };
+          if (side === 'b') return { x: X.x + X.w / 2, y: X.y + X.h };
+          return { x: side === 'l' ? X.x : X.x + X.w, y: ry ?? X.y + X.h / 2 };
+        };
+        const toward = (X: Box, Y: Box): Side => (Y.x + Y.w / 2 >= X.x + X.w / 2 ? 'r' : 'l'); // rows attach on the left or right
+        const sa: Side = l.fromRow ? toward(A, B) : l.fromSide ?? nearestSide(A, { x: B.x + B.w / 2, y: B.y + B.h / 2 });
+        const sb: Side = l.toRow ? toward(B, A) : l.toSide ?? nearestSide(B, { x: A.x + A.w / 2, y: A.y + A.h / 2 });
+        const pa = pt(A, sa, l.fromRow);
+        let pb = pt(B, sb, l.toRow);
+        if (!l.toRow && horiz(sb) && B.bullets.some((x) => x.id === l.id)) {
+          const i = B.bullets.findIndex((x) => x.id === l.id);
+          pb = { x: pb.x, y: Math.min(B.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10) };
+        }
+        const pts = sideRoute(pa, sa, pb, sb, A, B, bendDrag?.id === l.id ? bendDrag.v : l.bends?.[netId]);
+        // the middle segment is the one a bend drag moves and where the label sits
+        const k = pts.length === 3 ? 0 : pts.length === 4 ? 1 : 2;
+        const p1 = pts[k], p2 = pts[k + 1];
+        // middle segment runs sideways: dragging moves it up/down (a zero-length one turns the other way from the segment before it)
+        const vertical = p1.x !== p2.x ? true : p1.y !== p2.y ? false : k > 0 && pts[k - 1].x === p1.x;
+        out.push({ l, pts, st, mid: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, vertical });
+        continue;
+      }
       const ay = rowY(A, l.fromRow) ?? A.y + A.h / 2;
       let by: number;
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
@@ -771,7 +855,9 @@ export default function GridBoard({
             ＋
           </div>
         )}
-        <span className="gb-handle" title={t('拖到另一张卡片或其中一条上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, c.id)} />
+        {(['t', 'r', 'b', 'l'] as const).map((side) => (
+          <span key={side} className={'gb-handle s-' + side} title={t('拖到另一张卡片或其中一条上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, c.id, undefined, side)} />
+        ))}
         <span className="gb-size-r" title={t('拖动调整宽度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'x')} />
         <span className="gb-size-b" title={t('拖动调整高度')} onPointerDown={(e) => sizeDown(e, b, b.ref, 'y')} />
         <span className="gb-size" title={t('拖动调整大小')} onPointerDown={(e) => sizeDown(e, b)} />
