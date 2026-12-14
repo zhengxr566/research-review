@@ -126,10 +126,10 @@ const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >
 
 /** line styles: from a source dashed in the source colour, into a list card dashed grey, between cards solid; red = refutes */
 function styleOf(l: CardLink, from: Card, to: Card) {
-  if (l.tone === 'refutes') return from.kind === 'source' ? { c: '#b5483f', w: 1.5, dash: '6 5', m: 'red' } : { c: '#b5483f', w: 2.2, m: 'redBig' };
-  if (from.kind === 'source') return { c: typeOf('source').color, w: 1.5, dash: '6 5', m: 'green' };
-  if (isList(to.kind)) return { c: '#aaa59c', w: 1.5, dash: '8 6', m: 'gray' };
-  return { c: '#3b3934', w: 2.2, m: 'darkBig' };
+  if (l.tone === 'refutes') return from.kind === 'source' ? { c: '#d23a2c', w: 2, dash: '6 5', m: 'red' } : { c: '#d23a2c', w: 2, m: 'redBig' };
+  if (from.kind === 'source') return { c: typeOf('source').color, w: 2, dash: '6 5', m: 'green' };
+  if (isList(to.kind)) return { c: '#a09a90', w: 2, dash: '8 6', m: 'gray' };
+  return { c: '#3b3934', w: 2, m: 'darkBig' };
 }
 
 /**
@@ -926,7 +926,7 @@ export default function GridBoard({
     );
   };
 
-  const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#b5483f', 7], redBig: ['#b5483f', 10], gray: ['#aaa59c', 7], darkBig: ['#3b3934', 10] };
+  const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#d23a2c', 7], redBig: ['#d23a2c', 10], gray: ['#a09a90', 7], darkBig: ['#3b3934', 10] };
   const g = GRID * view.k;
   return (
     <div

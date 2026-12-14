@@ -150,10 +150,10 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
     const outlined = c.kind === 'card';
     ctx.save();
     roundRect(ctx, b.x, b.y, b.w, b.h, 2);
-    ctx.fillStyle = outlined ? '#ffffff' : mix(tc, 0.11);
+    ctx.fillStyle = outlined ? '#ffffff' : mix(tc, 0.14);
     ctx.fill();
-    ctx.lineWidth = outlined ? 1.5 : 1;
-    ctx.strokeStyle = outlined ? tc : mix(tc, 0.28);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = outlined ? tc : mix(tc, 0.6);
     ctx.stroke();
     ctx.clip(); // long content stays inside the card
     const px = b.x + 7, inner = b.w - 14;
@@ -161,7 +161,7 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
     ctx.font = font(c.kind === 'topic' ? 15 : c.kind === 'note' ? 14 : 14.5, 700);
     ctx.fillStyle = '#1d1c1a';
     ctx.fillText(fit(ctx, c.title || inp.kindName(c.kind), inner), px, b.y + 20);
-    ctx.fillStyle = mix(tc, 0.18);
+    ctx.fillStyle = mix(tc, 0.3);
     ctx.fillRect(px, b.y + geo.HEAD - 1, inner, 1);
     let y = b.y + geo.HEAD;
     // source: the paper
