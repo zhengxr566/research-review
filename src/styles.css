@@ -1072,3 +1072,9 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-card.titleonly > .gb-head { height: auto; box-shadow: none; justify-content: center; text-align: center; white-space: normal; font-size: 16px; line-height: 24px; overflow: hidden; }
 .gb-card.titleonly > .gb-head > span { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 .gb-card.titleonly > .gb-head .gb-edit { text-align: center; }
+
+/* title-only topic: centred top to bottom only, left-aligned like other titles */
+.gb-card.titleonly { justify-content: flex-start; padding: 8px 6px; }
+.gb-card.titleonly > .gb-head { justify-content: flex-start; text-align: left; width: 100%; }
+.gb-card.titleonly > .gb-head .gb-edit { text-align: left; }
+.gb-card.titleonly > .gb-head { font-size: 15px; line-height: 22px; }

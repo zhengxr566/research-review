@@ -752,7 +752,7 @@ export default function GridBoard({
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
       ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
       ...(c.kind !== 'topic' ? [{ label: c.asText ? t('改为条目') : t('改为文本笔记'), onClick: () => updateCard(c.id, { asText: c.asText ? undefined : true }) }] : []),
-      ...(c.kind === 'topic' ? [{ label: c.titleOnly ? t('显示列表和笔记') : t('只显示标题（居中）'), onClick: () => updateCard(c.id, { titleOnly: c.titleOnly ? undefined : true }) }] : []),
+      ...(c.kind === 'topic' ? [{ label: c.titleOnly ? t('显示列表和笔记') : t('只显示标题（上下居中）'), onClick: () => updateCard(c.id, { titleOnly: c.titleOnly ? undefined : true }) }] : []),
       ...(isTitleOnly(c) ? [] : [{ label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) }]),
       ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),
       { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },

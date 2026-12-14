@@ -74,7 +74,7 @@ export default function CardPanel({
       <Field key={'t' + c.id} className="cp-title" value={c.title} placeholder={t('标题')} onSave={(v) => updateCard(c.id, { title: v.trim() })} />
       {c.kind === 'topic' && (
         <label className="cp-notitle small muted">
-          <input type="checkbox" checked={!!c.titleOnly} onChange={(e) => updateCard(c.id, { titleOnly: e.target.checked ? true : undefined })} /> {t('只显示标题（居中），不显示列表和笔记')}
+          <input type="checkbox" checked={!!c.titleOnly} onChange={(e) => updateCard(c.id, { titleOnly: e.target.checked ? true : undefined })} /> {t('只显示标题（上下居中），不显示列表和笔记')}
         </label>
       )}
       {!(c.kind === 'topic' && c.titleOnly) && <label className="cp-notitle small muted">
