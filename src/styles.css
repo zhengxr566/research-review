@@ -1066,3 +1066,9 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
   border: 1px solid var(--tc); border-radius: 2px; background: #fff; color: #2f2e2b; outline: none; }
 .gb-card.notitle .gb-textedit { height: calc(100% - 8px); margin-top: 0; }
 .cp-form { margin: 0 0 10px; }
+
+/* a topic shown as its title alone, centred in the box */
+.gb-card.titleonly { display: flex; align-items: center; justify-content: center; padding: 8px 12px; }
+.gb-card.titleonly > .gb-head { height: auto; box-shadow: none; justify-content: center; text-align: center; white-space: normal; font-size: 16px; line-height: 24px; overflow: hidden; }
+.gb-card.titleonly > .gb-head > span { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.gb-card.titleonly > .gb-head .gb-edit { text-align: center; }

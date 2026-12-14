@@ -21,6 +21,8 @@ const NOTE_MAX = 8;
 const TEXT_MAX = 40; // a card in text form shows up to this many lines of its note
 /** a card shown as a free-text note instead of entries (topics always list) */
 const isText = (c: Card) => !!c.asText && c.kind !== 'topic';
+/** a topic shown as its title alone, centred */
+const isTitleOnly = (c: Card) => !!c.titleOnly && c.kind === 'topic';
 /** the side of box b nearest to point w */
 const nearestSide = (b: { x: number; y: number; w: number; h: number }, w: Pt): Side => {
   const d: [Side, number][] = [['t', Math.abs(w.y - b.y)], ['b', Math.abs(w.y - (b.y + b.h))], ['l', Math.abs(w.x - b.x)], ['r', Math.abs(w.x - (b.x + b.w))]];
@@ -221,16 +223,18 @@ export default function GridBoard({
       if (!card) continue;
       // a topic lists the cards linked into it, and the topics it links to (topic A → topic B: B is listed in A)
       const listedIn = (l: CardLink) => { const f = cards.get(l.from), to = cards.get(l.to); return !!f && !!to && (isList(f.kind) && isList(to.kind) ? l.from : l.to) === card.id; };
-      const bullets = isList(card.kind) ? links.filter(listedIn).sort((a, b) => a.createdAt - b.createdAt) : [];
+      const only = isTitleOnly(card);
+      const bullets = isList(card.kind) && !only ? links.filter(listedIn).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
       const txt = isText(card);
       const rowsH = card.kind === 'topic' || txt ? 0 : (card.rows.length + 1) * ROW;
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
-      const nl = card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
+      const nl = only ? 0 : card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
       const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + 8;
-      const head = card.noTitle ? HEAD_NONE : HEAD;
-      const need = Math.ceil(Math.max(card.noTitle ? 40 : minH(card.kind), head + body) / GRID) * GRID;
+      const head = card.noTitle && !only ? HEAD_NONE : HEAD;
+      const titleH = only ? noteLines(card.title || ' ', (sz.w ?? cardW(card.kind)) * 0.75, 4) * 24 + 36 : 0; // ~16px text: 3/4 of the 12px estimate per line
+      const need = Math.ceil(Math.max(only ? Math.max(80, titleH) : card.noTitle ? 40 : minH(card.kind), only ? 0 : head + body) / GRID) * GRID;
       const h = sz.h ? Math.max(head + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : groupDrag?.ids.has(card.id) ? { x: b.x + groupDrag.dx, y: b.y + groupDrag.dy } : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
@@ -748,7 +752,8 @@ export default function GridBoard({
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
       ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
       ...(c.kind !== 'topic' ? [{ label: c.asText ? t('改为条目') : t('改为文本笔记'), onClick: () => updateCard(c.id, { asText: c.asText ? undefined : true }) }] : []),
-      { label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) },
+      ...(c.kind === 'topic' ? [{ label: c.titleOnly ? t('显示列表和笔记') : t('只显示标题（居中）'), onClick: () => updateCard(c.id, { titleOnly: c.titleOnly ? undefined : true }) }] : []),
+      ...(isTitleOnly(c) ? [] : [{ label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) }]),
       ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),
       { label: t('类型'), submenu: types.map((ty) => ({ label: (c.kind === ty.id ? '✓ ' : '　') + ty.name, onClick: () => updateCard(c.id, { kind: ty.id }) })) },
       ...(c.paperId && paperMap.get(c.paperId)?.hasFile ? [{ label: t('阅读 PDF'), onClick: () => onOpenPdf(c.paperId!) }] : []),
@@ -933,13 +938,13 @@ export default function GridBoard({
       <div
         key={c.id}
         data-card={c.id}
-        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle ? ' notitle' : '')}
+        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle && !isTitleOnly(c) ? ' notitle' : '') + (isTitleOnly(c) ? ' titleonly' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={async (e) => (e.stopPropagation(), setEditing(txt && !(e.target as HTMLElement).closest('.gb-head') ? { card: c.id, text: true } : c.noTitle && c.kind !== 'topic' ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
         onContextMenu={(e) => cardMenu(e, b)}
       >
-        {!c.noTitle && <div className="gb-head" title={c.title}>
+        {(!c.noTitle || isTitleOnly(c)) && <div className="gb-head" title={c.title}>
           {editTitle ? (
             <InlineEdit value={c.title} placeholder={t('标题')} onDone={(v) => (setEditing(null), v !== null && v.trim() !== c.title && updateCard(c.id, { title: v.trim() }))} />
           ) : (

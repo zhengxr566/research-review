@@ -157,6 +157,17 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
     ctx.stroke();
     ctx.clip(); // long content stays inside the card
     const px = b.x + 7, inner = b.w - 14;
+    // a topic shown as its title alone: centred, wrapped
+    if (c.kind === 'topic' && c.titleOnly) {
+      ctx.font = font(16, 700);
+      ctx.fillStyle = '#1d1c1a';
+      ctx.textAlign = 'center';
+      const lines = wrap(ctx, c.title || inp.kindName(c.kind), b.w - 24, 4);
+      lines.forEach((ln, i) => ctx.fillText(ln, b.x + b.w / 2, b.y + b.h / 2 + (i - (lines.length - 1) / 2) * 24));
+      ctx.textAlign = 'left';
+      ctx.restore();
+      continue;
+    }
     // title (unless the card is shown without one)
     if (!c.noTitle) {
       ctx.font = font(c.kind === 'topic' ? 15 : c.kind === 'note' ? 14 : 14.5, 700);
