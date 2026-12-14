@@ -202,7 +202,9 @@ export default function GridBoard({
       if (!b.ref.startsWith('c:')) continue;
       const card = cards.get(b.ref.slice(2));
       if (!card) continue;
-      const bullets = isList(card.kind) ? links.filter((l) => l.to === card.id && cards.has(l.from)).sort((a, b) => a.createdAt - b.createdAt) : [];
+      // a topic lists the cards linked into it, and the topics it links to (topic A → topic B: B is listed in A)
+      const listedIn = (l: CardLink) => { const f = cards.get(l.from), to = cards.get(l.to); return !!f && !!to && (isList(f.kind) && isList(to.kind) ? l.from : l.to) === card.id; };
+      const bullets = isList(card.kind) ? links.filter(listedIn).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
       const rowsH = card.kind === 'topic' ? 0 : (card.rows.length + 1) * ROW;
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
@@ -772,12 +774,18 @@ export default function GridBoard({
         const toward = (X: Box, Y: Box): Side => (Y.x + Y.w / 2 >= X.x + X.w / 2 ? 'r' : 'l'); // rows attach on the left or right
         const sa: Side = l.fromRow ? toward(A, B) : l.fromSide ?? nearestSide(A, { x: B.x + B.w / 2, y: B.y + B.h / 2 });
         const sb: Side = l.toRow ? toward(B, A) : l.toSide ?? nearestSide(B, { x: A.x + A.w / 2, y: A.y + A.h / 2 });
-        const pa = pt(A, sa, l.fromRow);
+        let pa = pt(A, sa, l.fromRow);
+        if (!l.fromRow && horiz(sa) && A.bullets.some((x) => x.id === l.id)) {
+          const i = A.bullets.findIndex((x) => x.id === l.id);
+          pa = { x: pa.x, y: Math.min(A.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2, A.y + A.h - 10) };
+        }
         let pb = pt(B, sb, l.toRow);
         if (!l.toRow && horiz(sb) && B.bullets.some((x) => x.id === l.id)) {
           const i = B.bullets.findIndex((x) => x.id === l.id);
           pb = { x: pb.x, y: Math.min(B.y + HEAD + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10) };
         }
+        // from a listed topic straight across when the other card is level with that entry
+        if (!l.fromRow && A.bullets.some((x) => x.id === l.id) && horiz(sa) && !l.toRow && horiz(sb) && !B.bullets.some((x) => x.id === l.id) && pa.y >= B.y + 12 && pa.y <= B.y + B.h - 12) pb = { x: pb.x, y: pa.y };
         const pts = sideRoute(pa, sa, pb, sb, A, B, bendDrag?.id === l.id ? bendDrag.v : l.bends?.[netId]);
         // the middle segment is the one a bend drag moves and where the label sits
         const k = pts.length === 3 ? 0 : pts.length === 4 ? 1 : 2;
@@ -787,7 +795,8 @@ export default function GridBoard({
         out.push({ l, pts, st, mid: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, vertical });
         continue;
       }
-      const ay = rowY(A, l.fromRow) ?? A.y + A.h / 2;
+      const ai = A.bullets.findIndex((x) => x.id === l.id);
+      const ay = rowY(A, l.fromRow) ?? (ai >= 0 ? Math.min(A.y + HEAD + 10 + ai * BULLET + BULLET / 2, A.y + A.h - 10) : A.y + A.h / 2);
       let by: number;
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
         const i = B.bullets.findIndex((x) => x.id === l.id);
@@ -866,8 +875,8 @@ export default function GridBoard({
         {b.bullets.length > 0 && (
           <ul className="gb-bullets">
             {b.bullets.map((l) => (
-              <li key={l.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => onSelect(l.from)} title={cards.get(l.from)?.title}>
-                {cards.get(l.from)?.title || kindLabel(cards.get(l.from)?.kind ?? '')}
+              <li key={l.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => onSelect(l.from === c.id ? l.to : l.from)} title={cards.get(l.from === c.id ? l.to : l.from)?.title}>
+                {cards.get(l.from === c.id ? l.to : l.from)?.title || kindLabel(cards.get(l.from === c.id ? l.to : l.from)?.kind ?? '')}
               </li>
             ))}
           </ul>

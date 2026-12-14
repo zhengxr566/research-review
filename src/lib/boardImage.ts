@@ -179,7 +179,7 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
         ctx.fillStyle = tc;
         ctx.fillRect(px + 4, y + geo.BULLET / 2, 4, 1);
         ctx.fillStyle = '#3b3934';
-        ctx.fillText(fit(ctx, inp.cardName(l.from), inner - 14), px + 14, y + geo.BULLET / 2);
+        ctx.fillText(fit(ctx, inp.cardName(l.from === c.id ? l.to : l.from), inner - 14), px + 14, y + geo.BULLET / 2);
         y += geo.BULLET;
       }
       y += 10;
