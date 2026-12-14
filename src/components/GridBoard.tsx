@@ -1,5 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import Icon from './Icon';
+import { drawBoardImage, safeScale } from '../lib/boardImage';
 import { db, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
 import { addFrame, addRow, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
@@ -175,6 +177,8 @@ export default function GridBoard({
   const [boxMode, setBoxMode] = useState(false);
   /** a card kind picked in the toolbar: the next click on the board puts a new card of that kind there */
   const [placing, setPlacing] = useState<CardKind | null>(null);
+  /** export: drag a box over the board to save that area as a PNG */
+  const [exportSel, setExportSel] = useState(false);
   const [ghost, setGhost] = useState<Pt | null>(null);
   const [editFrame, setEditFrame] = useState<string | null>(null);
   const [selFrame, setSelFrame] = useState<string | null>(null);
@@ -522,6 +526,63 @@ export default function GridBoard({
     const w = toWorld(e.clientX, e.clientY);
     showMenu(e, types.map((ty) => ({ label: t('新建「{k}」卡片', { k: ty.name }), onClick: () => newCardAt(ty.id, snap(w.x - cardW(ty.id) / 2), snap(w.y - 20)) })));
   };
+  // ---- export a picked area as a sharp PNG on white ----
+  const exportRegion = async (region: { x: number; y: number; w: number; h: number }) => {
+    const scale = safeScale(region.w, region.h, 3);
+    const cv = drawBoardImage(
+      {
+        region,
+        boxes: [...boxes.values()],
+        routes,
+        frames: frames.map((f) => ({ x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, text: f.text })),
+        color: (k) => typeOf(k).color,
+        kindName: (k) => kindLabel(k),
+        cardName: (id) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? ''),
+        paperTitle: (c) => (c.paperId ? paperMap.get(c.paperId)?.title ?? t('（文献已删除）') : undefined),
+        marker: (m) => markers[m] ?? markers.darkBig,
+        geo: { HEAD, ROW, BULLET, INFO, NOTE_LINE },
+      },
+      scale,
+    );
+    const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, 'image/png'));
+    if (!blob) return;
+    const name = ((await db.questionNets.get(netId))?.name || t('卡片网络')).replace(/[\/:*?"<>|]/g, '_');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  /** everything on the board, with a margin */
+  const wholeBoard = () => {
+    const all = [...boxes.values(), ...frames.map((f) => ({ x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }))];
+    if (!all.length) return null;
+    const pad = 40;
+    const x1 = Math.min(...all.map((b) => b.x)) - pad, y1 = Math.min(...all.map((b) => b.y)) - pad;
+    const x2 = Math.max(...all.map((b) => b.x + b.w)) + pad, y2 = Math.max(...all.map((b) => b.y + b.h)) + pad;
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  };
+  const exportDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    const a = toWorld(e.clientX, e.clientY);
+    let last = a;
+    setMarquee({ a, b: a });
+    track(
+      e,
+      (ev) => ((last = toWorld(ev.clientX, ev.clientY)), setMarquee({ a, b: last })),
+      async (_ev, moved) => {
+        setMarquee(null);
+        const w = Math.abs(last.x - a.x), h = Math.abs(last.y - a.y);
+        if (!moved || w < 10 || h < 10) return; // a click: keep waiting for a drag
+        setExportSel(false);
+        await exportRegion({ x: Math.min(a.x, last.x), y: Math.min(a.y, last.y), w, h });
+      },
+    );
+  };
+
   const cardDown = (e: React.PointerEvent, b: Box) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle, .gb-size')) return;
     e.stopPropagation();
@@ -684,7 +745,7 @@ export default function GridBoard({
       if (selFrame) dropFrame(selFrame);
       else if (selLink) (dropLink(selLink), setSelLink(null));
       else if (selected && boxes.has(selected)) boxes.get(selected)!.card.kind === 'note' ? dropNote(selected) : (unplace(selected), onSelect(null));
-    } else if (e.key === 'Escape') (onSelect(null), setSelLink(null), setSelFrame(null), setPlacing(null), setGhost(null));
+    } else if (e.key === 'Escape') (onSelect(null), setSelLink(null), setSelFrame(null), setPlacing(null), setGhost(null), setExportSel(false));
     else if (e.key === 'Enter' && selected && boxes.has(selected)) (e.preventDefault(), setEditing({ card: selected }));
   };
 
@@ -966,8 +1027,19 @@ export default function GridBoard({
         <span>{Math.round(view.k * 100)}%</span>
         <button className="mini" onClick={() => zoomCenter(1.2)}>＋</button>
         <button className="mini" onClick={fit} title={t('显示全部') + ' (F)'}>⤢</button>
+        <button className={'mini' + (exportSel ? ' on' : '')} title={t('导出图片：框选一块区域，保存为白底高清 PNG')} onClick={() => (setExportSel(!exportSel), setPlacing(null), setBoxMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
+          <Icon name="download" size={14} />
+        </button>
         <button className="mini" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>
       </div>
+      {exportSel && <div className="gb-export-layer" onPointerDown={exportDown} onDoubleClick={(e) => e.stopPropagation()} />}
+      {exportSel && (
+        <div className="gb-place-hint gb-export-hint" onPointerDown={(e) => e.stopPropagation()}>
+          {t('拖动框选要导出的范围')}
+          <button onClick={() => { const r = wholeBoard(); setExportSel(false); if (r) void exportRegion(r); }}>{t('整个白板')}</button>
+          <button onClick={() => setExportSel(false)}>{t('取消')}</button>
+        </div>
+      )}
       {placing && <div className="gb-place-hint">{t('点击白板放下「{k}」卡片 · Esc 取消', { k: kindLabel(placing) })}</div>}
       {placed && !boxes.size && <div className="gb-empty">{t('用左上角的按钮或双击空白处新建卡片，也可以从右侧卡片库把卡片拖进来')}</div>}
     </div>

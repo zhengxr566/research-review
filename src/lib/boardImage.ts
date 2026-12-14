@@ -1,0 +1,236 @@
+/**
+ * Draws a region of the card whiteboard onto a canvas, on a pure white background, at high resolution.
+ * It works from the board's own geometry (the same numbers the board renders with), not from a screenshot,
+ * so text and lines stay sharp at any scale.
+ */
+import type { Card, CardLink } from '../db';
+
+type Pt = { x: number; y: number };
+export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; noteLines?: number; clip?: boolean };
+export type ImgRoute = { l: CardLink; pts: Pt[]; st: { c: string; w: number; dash?: string; m: string }; mid: Pt };
+export type ImgFrame = { x: number; y: number; w: number; h: number; text?: string };
+export type ImgInput = {
+  region: { x: number; y: number; w: number; h: number };
+  boxes: ImgBox[];
+  routes: ImgRoute[];
+  frames: ImgFrame[];
+  color: (kind: string) => string;
+  kindName: (kind: string) => string;
+  cardName: (id: string) => string;
+  paperTitle: (card: Card) => string | undefined;
+  marker: (m: string) => [string, number];
+  geo: { HEAD: number; ROW: number; BULLET: number; INFO: number; NOTE_LINE: number };
+};
+
+const FONT = "Meiryo, 'Meiryo UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif";
+const font = (px: number, weight = 400) => `${weight} ${px}px ${FONT}`;
+
+/** colour a share of the way from white to hex (like CSS color-mix with #fff) */
+const mix = (hex: string, pct: number) => {
+  const h = hex.replace('#', '');
+  const n = h.length === 3 ? h.split('').map((c) => parseInt(c + c, 16)) : [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [r, g, b] = n.map((v) => Math.round(255 + (v - 255) * pct));
+  return `rgb(${r},${g},${b})`;
+};
+
+/** the text cut to fit maxW, with an ellipsis */
+const fit = (ctx: CanvasRenderingContext2D, text: string, maxW: number) => {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) {
+    const m = (lo + hi + 1) >> 1;
+    if (ctx.measureText(text.slice(0, m) + '…').width <= maxW) lo = m;
+    else hi = m - 1;
+  }
+  return text.slice(0, lo) + '…';
+};
+
+/** wrap text into at most maxLines lines of width maxW (character by character, so it works for CJK) */
+const wrap = (ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number) => {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const ch of para) {
+      if (ctx.measureText(line + ch).width > maxW && line) (out.push(line), (line = ch));
+      else line += ch;
+    }
+    out.push(line);
+  }
+  if (out.length > maxLines) {
+    const cut = out.slice(0, maxLines);
+    cut[maxLines - 1] = fit(ctx, cut[maxLines - 1] + '…', maxW);
+    return cut;
+  }
+  return out;
+};
+
+const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+};
+
+const arrowHead = (ctx: CanvasRenderingContext2D, tip: Pt, from: Pt, size: number, color: string) => {
+  const a = Math.atan2(tip.y - from.y, tip.x - from.x);
+  ctx.save();
+  ctx.translate(tip.x, tip.y);
+  ctx.rotate(a);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-size, -size / 2);
+  ctx.lineTo(-size, size / 2);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+};
+
+export function drawBoardImage(inp: ImgInput, scale: number) {
+  const { region: R, geo } = inp;
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(R.w * scale);
+  cv.height = Math.round(R.h * scale);
+  const ctx = cv.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.scale(scale, scale);
+  ctx.translate(-R.x, -R.y);
+  ctx.textBaseline = 'middle';
+  const inView = (b: { x: number; y: number; w: number; h: number }) => b.x < R.x + R.w && b.x + b.w > R.x && b.y < R.y + R.h && b.y + b.h > R.y;
+
+  // frames (annotation boxes) underneath everything
+  for (const f of inp.frames) {
+    if (!inView(f)) continue;
+    roundRect(ctx, f.x, f.y, f.w, f.h, 12);
+    ctx.fillStyle = 'rgba(240,237,231,.5)';
+    ctx.fill();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#c9c3b8';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (f.text) {
+      ctx.font = font(12.5, 700);
+      ctx.fillStyle = '#57534c';
+      ctx.fillText(fit(ctx, f.text, f.w - 20), f.x + 10, f.y + 16);
+    }
+  }
+
+  // lines
+  for (const { l, pts, st } of inp.routes) {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.strokeStyle = st.c;
+    ctx.lineWidth = st.w;
+    ctx.lineJoin = 'miter';
+    ctx.setLineDash(st.dash ? st.dash.split(/\s+/).map(Number) : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const [mc, ms] = inp.marker(st.m);
+    const end = l.arrow !== 'back' && l.arrow !== 'none', start = l.arrow === 'back' || l.arrow === 'both';
+    const n = pts.length;
+    const prev = (i: number, step: number) => {
+      // the nearest point that is not on top of pts[i]
+      for (let j = i + step; j >= 0 && j < n; j += step) if (pts[j].x !== pts[i].x || pts[j].y !== pts[i].y) return pts[j];
+      return pts[i];
+    };
+    if (end) arrowHead(ctx, pts[n - 1], prev(n - 1, -1), ms, mc);
+    if (start) arrowHead(ctx, pts[0], prev(0, 1), ms, mc);
+  }
+
+  // cards
+  for (const b of inp.boxes) {
+    if (!inView(b)) continue;
+    const c = b.card;
+    const tc = inp.color(c.kind);
+    const outlined = c.kind === 'card';
+    ctx.save();
+    roundRect(ctx, b.x, b.y, b.w, b.h, 2);
+    ctx.fillStyle = outlined ? '#ffffff' : mix(tc, 0.11);
+    ctx.fill();
+    ctx.lineWidth = outlined ? 1.5 : 1;
+    ctx.strokeStyle = outlined ? tc : mix(tc, 0.28);
+    ctx.stroke();
+    ctx.clip(); // long content stays inside the card
+    const px = b.x + 7, inner = b.w - 14;
+    // title
+    ctx.font = font(c.kind === 'topic' ? 15 : c.kind === 'note' ? 14 : 14.5, 700);
+    ctx.fillStyle = '#1d1c1a';
+    ctx.fillText(fit(ctx, c.title || inp.kindName(c.kind), inner), px, b.y + 20);
+    ctx.fillStyle = mix(tc, 0.18);
+    ctx.fillRect(px, b.y + geo.HEAD - 1, inner, 1);
+    let y = b.y + geo.HEAD;
+    // source: the paper
+    if (c.kind === 'source' && c.paperId) {
+      ctx.font = font(11);
+      ctx.fillStyle = '#57534c';
+      wrap(ctx, inp.paperTitle(c) ?? '', inner, 2).forEach((ln, i) => ctx.fillText(ln, px, y + 9 + i * 15));
+      y += geo.INFO;
+    }
+    // topic: the cards listed in it
+    if (b.bullets.length) {
+      y += 10;
+      ctx.font = font(11.5);
+      for (const l of b.bullets) {
+        ctx.fillStyle = tc;
+        ctx.fillRect(px + 4, y + geo.BULLET / 2, 4, 1);
+        ctx.fillStyle = '#3b3934';
+        ctx.fillText(fit(ctx, inp.cardName(l.from), inner - 14), px + 14, y + geo.BULLET / 2);
+        y += geo.BULLET;
+      }
+      y += 10;
+    }
+    // topic: its note
+    if (c.kind === 'topic' && b.noteLines) {
+      ctx.font = font(12);
+      ctx.fillStyle = '#3b3934';
+      wrap(ctx, c.note.trim(), inner - 8, b.noteLines).forEach((ln, i) => ctx.fillText(ln, px + 4, y + 6 + geo.NOTE_LINE / 2 + i * geo.NOTE_LINE));
+      y += b.noteLines * geo.NOTE_LINE + 12;
+    }
+    // entries
+    if (c.kind !== 'topic') {
+      for (const r of c.rows) {
+        const cy = y + geo.ROW / 2;
+        ctx.fillStyle = tc;
+        ctx.fillRect(px + 4, cy, 4, 1);
+        let maxW = inner - 14;
+        if (r.page) {
+          ctx.font = font(10.5);
+          ctx.fillStyle = '#aaa59c';
+          const pg = 'p.' + r.page;
+          const w = ctx.measureText(pg).width;
+          ctx.fillText(pg, b.x + b.w - 10 - w, cy);
+          maxW -= w + 8;
+        }
+        ctx.font = font(12);
+        ctx.fillStyle = '#3b3934';
+        ctx.fillText(fit(ctx, r.text, maxW), px + 14, cy);
+        y += geo.ROW;
+      }
+    }
+    ctx.restore();
+  }
+
+  // line labels on top
+  ctx.font = font(11);
+  for (const { l, mid } of inp.routes) {
+    if (!l.label) continue;
+    const w = ctx.measureText(l.label).width + 16;
+    roundRect(ctx, mid.x - w / 2, mid.y - 9, w, 18, 9);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#e2ded6';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#57534c';
+    ctx.fillText(l.label, mid.x - w / 2 + 8, mid.y);
+  }
+  return cv;
+}
+
+/** the largest scale up to `want` that keeps the image within what browsers can hold */
+export const safeScale = (w: number, h: number, want = 3) => Math.max(0.5, Math.min(want, 16000 / Math.max(w, h), Math.sqrt(120e6 / Math.max(1, w * h))));

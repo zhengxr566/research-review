@@ -2,6 +2,8 @@
    ResearchReview — minimal modern theme
    ============================================================ */
 :root {
+  /* Meiryo first (Windows); Mac / iPad fall back to Hiragino, then the Chinese system fonts for characters Meiryo lacks */
+  --font: Meiryo, 'Meiryo UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans JP', system-ui, sans-serif;
   --bg: #ffffff;
   --surface: #ffffff;
   --subtle: #faf9f7;
@@ -24,7 +26,7 @@
   --shadow-md: 0 4px 16px rgba(38, 33, 25, 0.08);
   --shadow-lg: 0 16px 40px rgba(38, 33, 25, 0.14), 0 2px 6px rgba(38, 33, 25, 0.06);
   --ring: 0 0 0 3px rgba(44, 74, 94, 0.16);
-  font-family: Inter, 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  font-family: var(--font);
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--text);
@@ -33,7 +35,7 @@
 * { box-sizing: border-box; }
 :root:lang(ja) {
   /* Japanese: Hiragino on Mac, Noto Sans JP (Windows 11) or BIZ UDPGothic before the thin Yu Gothic */
-  font-family: Inter, 'Segoe UI Variable Text', 'Segoe UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'BIZ UDPGothic', 'Yu Gothic UI', 'Meiryo UI', system-ui, sans-serif;
+  font-family: var(--font);
   line-height: 1.6;
   letter-spacing: .01em;
 }
@@ -1021,3 +1023,9 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-card:hover > .gb-handle.s-t, .gb-card:hover > .gb-handle.s-b, .gb-card:hover > .gb-handle.s-l,
 .gb-card.sel > .gb-handle.s-t, .gb-card.sel > .gb-handle.s-b, .gb-card.sel > .gb-handle.s-l { opacity: 1; }
 .gb.connecting .gb-card > .gb-handle:not(.row) { opacity: 1; }
+/* export: a layer over the board to drag the area on */
+.gb-export-layer { position: absolute; inset: 0; z-index: 7; cursor: crosshair; touch-action: none; }
+.gb-export-hint { pointer-events: auto; z-index: 8; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; }
+.gb-export-hint button { background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 2px; padding: 2px 9px; font-size: 12px; }
+.gb-export-hint button:hover { background: rgba(255,255,255,.26); }
+.gb-zoom button.on { background: var(--accent-soft); color: var(--accent); }
