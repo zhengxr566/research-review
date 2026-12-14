@@ -205,7 +205,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
             ) : sel ? (
               panelFor(sel)
             ) : (
-              <div className="details-empty">{t('点白板上的卡片，在这里编辑。双击空白处新建卡片，拖动卡片右侧的圆点连线；按住 Shift 拖动可以框选卡片做注释。')}</div>
+              <div className="details-empty">{t('点白板上的卡片，在这里编辑。双击空白处新建卡片，拖动卡片边上的圆点连线；按住 Shift 拖动或点卡片可以多选，一起移动。')}</div>
             )}
           </aside>
         )}

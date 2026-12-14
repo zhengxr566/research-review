@@ -118,7 +118,7 @@ const HELP = () => [
   t('拖动空白处：平移　双指：缩放'),
   t('双击空白处：新建卡片'),
   t('拖卡片右侧圆点：连线'),
-  t('Shift+拖动：框选注释'),
+  t('Shift+拖动 / Shift+点卡片：多选，拖动其中一张一起移动'),
   t('方向键：移动选中卡片（Shift 一次 5 格）'),
   t('Delete：删除选中的连线、注释框或注释卡片；其他卡片从白板移除'),
   t('Ctrl+Z：撤销　F：显示全部　0：100%　+ / -：缩放'),
@@ -177,7 +177,7 @@ export default function GridBoard({
   const [frameDrag, setFrameDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const [marquee, setMarquee] = useState<{ a: Pt; b: Pt } | null>(null);
   const [boxMode, setBoxMode] = useState(false);
-  // several cards selected together (Shift/Ctrl-click, Ctrl-drag or the 多选 tool); dragging one moves them all
+  // several cards selected together (Shift/Ctrl-click, Shift/Ctrl-drag or the 多选 tool); dragging one moves them all
   const [multi, setMulti] = useState<Set<string>>(() => new Set());
   const [pickMode, setPickMode] = useState(false);
   // card edges resize only while Ctrl (⌘) is held, so they never get in the way of the connection points on the same edges
@@ -500,11 +500,11 @@ export default function GridBoard({
       );
       return;
     }
-    if (pickMode || ((e.ctrlKey || e.metaKey) && !boxMode)) {
+    if (pickMode || ((e.shiftKey || e.ctrlKey || e.metaKey) && !boxMode)) {
       const a = toWorld(e.clientX, e.clientY);
       setMarquee({ a, b: a });
       let last = a;
-      const keep = e.ctrlKey || e.metaKey ? new Set(multi.size ? multi : selected && boxes.has(selected) ? [selected] : []) : new Set<string>();
+      const keep = e.shiftKey || e.ctrlKey || e.metaKey ? new Set(multi.size ? multi : selected && boxes.has(selected) ? [selected] : []) : new Set<string>();
       track(
         e,
         (ev) => ((last = toWorld(ev.clientX, ev.clientY)), setMarquee({ a, b: last })),
@@ -522,7 +522,7 @@ export default function GridBoard({
       );
       return;
     }
-    if (e.shiftKey || boxMode) {
+    if (boxMode) {
       const a = toWorld(e.clientX, e.clientY);
       setMarquee({ a, b: a });
       let last = a;
@@ -1101,8 +1101,8 @@ export default function GridBoard({
             <i />＋<span className="gb-tname"> {ty.name}</span>
           </button>
         ))}
-        <button className={pickMode ? 'on' : ''} title={t('框选几张卡片一起移动（也可以按住 Ctrl 拖动，或按住 Shift / Ctrl 点卡片）')} onClick={() => (setPickMode(!pickMode), setBoxMode(false), setPlacing(null))}>⬚<span className="gb-tname"> {t('多选')}</span></button>
-        <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框（也可以按住 Shift 拖动）')} onClick={() => (setBoxMode(!boxMode), setPickMode(false))}>▭<span className="gb-tname"> {t('框选注释')}</span></button>
+        <button className={pickMode ? 'on' : ''} title={t('框选几张卡片一起移动（也可以按住 Shift 拖动或点卡片）')} onClick={() => (setPickMode(!pickMode), setBoxMode(false), setPlacing(null))}>⬚<span className="gb-tname"> {t('多选')}</span></button>
+        <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框')} onClick={() => (setBoxMode(!boxMode), setPickMode(false))}>▭<span className="gb-tname"> {t('框选注释')}</span></button>
       </div>
       <div className="gb-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
