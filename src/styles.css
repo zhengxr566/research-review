@@ -1039,3 +1039,7 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-head, .gb-topic .gb-head { height: 38px; }
 .gb-head { box-shadow: inset 0 -1px color-mix(in srgb, var(--tc) 30%, transparent); }
 .gb-ghost { border-width: 2px; }
+
+/* refined palette: quieter tints, clear deep borders */
+.gb-card, .cg-card { --cbg: color-mix(in srgb, var(--tc) 9%, #fff); --cline: color-mix(in srgb, var(--tc) 55%, #fff); }
+.gb-head { box-shadow: inset 0 -1px color-mix(in srgb, var(--tc) 22%, transparent); }

@@ -6,13 +6,13 @@ import { create } from 'zustand';
 import { db, type CardType } from '../db';
 import { t } from '../i18n';
 
-export const CARD_COLORS = ['#23935a', '#1f6fc4', '#d98a0b', '#6a3fb5', '#d23a2c', '#14918f', '#7a756c'];
+export const CARD_COLORS = ['#2e7566', '#2c5d8a', '#b0813a', '#574a8f', '#a9473f', '#3d7c86', '#7a756c'];
 
 const defs = (): CardType[] => [
-  { id: 'topic', name: t('主题'), color: '#6a3fb5', order: 0, list: true },
-  { id: 'card', name: t('知识'), color: '#1f6fc4', order: 1 },
-  { id: 'note', name: t('注释'), color: '#d98a0b', order: 2 },
-  { id: 'source', name: t('引文'), color: '#23935a', order: 3 },
+  { id: 'topic', name: t('主题'), color: '#574a8f', order: 0, list: true },
+  { id: 'card', name: t('知识'), color: '#2c5d8a', order: 1 },
+  { id: 'note', name: t('注释'), color: '#b0813a', order: 2 },
+  { id: 'source', name: t('引文'), color: '#2e7566', order: 3 },
 ];
 
 export const useCardTypes = create<{ types: CardType[] }>(() => ({ types: defs() }));
