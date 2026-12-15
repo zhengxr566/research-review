@@ -172,6 +172,7 @@ export interface CardLink {
   tone?: 'refutes';
   arrow?: 'back' | 'both' | 'none'; // default: an arrow at the target end
   dash?: 'solid' | 'dashed'; // default: decided by the kinds of the two cards
+  color?: 'gray' | 'black'; // chosen line colour (default: decided by the kinds; red when refuting)
   bends?: Record<string, number>; // per board: where the line's middle segment was dragged to
   fromSide?: Side; // which side of the card the line leaves / enters (unset: chosen automatically)
   toSide?: Side;

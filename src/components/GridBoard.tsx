@@ -919,7 +919,8 @@ export default function GridBoard({
         B = anyBox(l.to);
       if (!A || !B) continue;
       const base = styleOf(l, A.card, B.card);
-      const st = l.dash === 'solid' ? { ...base, dash: undefined } : l.dash === 'dashed' ? { ...base, dash: base.dash ?? '7 5' } : base;
+      const tinted = l.color === 'black' ? { ...base, c: '#33363b', m: 'darkBig' } : l.color === 'gray' ? { ...base, c: '#a7a29a', m: 'grayBig' } : base;
+      const st = l.dash === 'solid' ? { ...tinted, dash: undefined } : l.dash === 'dashed' ? { ...tinted, dash: tinted.dash ?? '7 5' } : tinted;
       if (l.fromSide || l.toSide) {
         const pt = (X: Box, side: Side, row?: string): Pt => {
           const ry = rowY(X, row);
@@ -1109,7 +1110,7 @@ export default function GridBoard({
     );
   };
 
-  const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#a9473f', 7], redBig: ['#a9473f', 10], gray: ['#a7a29a', 7], darkBig: ['#33363b', 10] };
+  const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#a9473f', 7], redBig: ['#a9473f', 10], gray: ['#a7a29a', 7], grayBig: ['#a7a29a', 10], darkBig: ['#33363b', 10] };
   const g = GRID * view.k;
   return (
     <div
@@ -1170,6 +1171,9 @@ export default function GridBoard({
               <button className={l.dash ? 'on' : ''} title={t('切换实线 / 虚线（右键菜单可恢复自动）')} onClick={() => setLink(l.id, { dash: routes.find((x) => x.l.id === l.id)?.st.dash ? 'solid' : 'dashed' })}>
                 {routes.find((x) => x.l.id === l.id)?.st.dash ? '┄' : '━'}
               </button>
+              <i />
+              <button className={'gb-lc gray' + (l.color === 'gray' ? ' on' : '')} title={t('灰色')} onClick={() => setLink(l.id, { color: l.color === 'gray' ? undefined : 'gray' })} />
+              <button className={'gb-lc black' + (l.color === 'black' ? ' on' : '')} title={t('黑色')} onClick={() => setLink(l.id, { color: l.color === 'black' ? undefined : 'black' })} />
               <i />
               <button title={t('编辑连线文字…')} onClick={() => editLabel(l)}>
                 {l.label ? t('改文字') : t('＋文字')}

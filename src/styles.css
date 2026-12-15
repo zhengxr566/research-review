@@ -1112,3 +1112,9 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
   color: color-mix(in srgb, var(--tc) 85%, #000); font: 600 11px/15px var(--font); cursor: pointer; }
 .gb-fold:hover { background: color-mix(in srgb, var(--tc) 12%, #fff); }
 .gb-fold.on { background: var(--tc); color: #fff; }
+
+/* line colour choice on the selected line's bar: grey or black */
+.gb-linkbar .gb-lc { width: 16px; min-width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; align-self: center; }
+.gb-linkbar .gb-lc.gray { background: #a7a29a; }
+.gb-linkbar .gb-lc.black { background: #33363b; }
+.gb-linkbar .gb-lc.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--accent); }
