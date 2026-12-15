@@ -18,6 +18,9 @@ const INFO = 36; // paper line on source cards
 const BULLET = 22;
 const NOTE_LINE = 18; // topic cards show their note under the list
 const NOTE_MAX = 8;
+/** colours an annotation frame can take (none = the default warm grey) */
+export const FRAME_COLORS: Record<string, string> = { yellow: '#c9971c', blue: '#2c5d8a', green: '#2e7566', red: '#a9473f', purple: '#574a8f', gray: '#7a756c' };
+const FRAME_NAMES: Record<string, string> = { yellow: '黄', blue: '蓝', green: '绿', red: '红', purple: '紫', gray: '灰' };
 const TEXT_MAX = 40; // a card in text form shows up to this many lines of its note
 /** a card shown as a free-text note instead of entries (topics always list) */
 const isText = (c: Card) => !!c.asText && c.kind !== 'topic';
@@ -323,17 +326,32 @@ export default function GridBoard({
     e.stopPropagation();
     showMenu(e, [
       { label: t('编辑注释'), onClick: () => setEditFrame(id) },
+      { label: hlOf(id) ? t('取消高亮') : t('高亮'), onClick: () => setFrameLook(id, { highlight: hlOf(id) ? undefined : true }) },
+      { divider: true, label: '' },
+      { label: t('默认颜色'), onClick: () => setFrameLook(id, { color: undefined }) },
+      ...Object.keys(FRAME_COLORS).map((k) => ({ label: '● ' + t(FRAME_NAMES[k]), onClick: () => setFrameLook(id, { color: k }) })),
       { divider: true, label: '' },
       { label: t('删除注释框（卡片保留）'), danger: true, onClick: () => dropFrame(id) },
     ]);
   };
-  const renderFrame = (f: { id: string; x: number; y: number; w?: number; h?: number; text?: string }) => (
-    <div key={f.id} className={'gb-frame' + (selFrame === f.id ? ' sel' : '')} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+  const hlOf = (id: string) => !!placed?.find((x) => x.id === id)?.highlight;
+  const setFrameLook = async (id: string, ch: { color?: string; highlight?: boolean }) => (await remember('boardCards', [id]), db.boardCards.update(id, ch));
+  const renderFrame = (f: { id: string; x: number; y: number; w?: number; h?: number; text?: string; color?: string; highlight?: boolean }) => (
+    <div key={f.id} className={'gb-frame' + (selFrame === f.id ? ' sel' : '') + (f.color && FRAME_COLORS[f.color] ? ' tinted' : '') + (f.highlight ? ' hl' : '')} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ['--fc' as string]: (f.color && FRAME_COLORS[f.color]) || '#8a847a' }}>
       <div className="gb-frame-bar" onPointerDown={(e) => frameDown(e, f.id)} onDoubleClick={(e) => (e.stopPropagation(), setEditFrame(f.id))} onContextMenu={(e) => frameMenu(e, f.id)} title={t('拖动移动整组；双击编辑注释；右键删除')}>
         {editFrame === f.id ? (
           <InlineEdit value={f.text ?? ''} placeholder={t('写一句注释…')} onDone={(v) => (setEditFrame(null), v !== null && db.boardCards.update(f.id, { text: v.trim() }))} />
         ) : (
           <span>{f.text || <i className="gb-ph">{t('双击写注释')}</i>}</span>
+        )}
+        {selFrame === f.id && editFrame !== f.id && (
+          <span className="gb-frame-look" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+            <button className={'gb-fc none' + (!f.color ? ' on' : '')} title={t('默认颜色')} onClick={() => setFrameLook(f.id, { color: undefined })} />
+            {Object.entries(FRAME_COLORS).map(([k, c]) => (
+              <button key={k} className={'gb-fc' + (f.color === k ? ' on' : '')} style={{ background: c }} title={t(FRAME_NAMES[k])} onClick={() => setFrameLook(f.id, { color: k })} />
+            ))}
+            <button className={'gb-fhl' + (f.highlight ? ' on' : '')} title={f.highlight ? t('取消高亮') : t('高亮')} onClick={() => setFrameLook(f.id, { highlight: f.highlight ? undefined : true })}>★</button>
+          </span>
         )}
         {selFrame === f.id && editFrame !== f.id && (
           <button className="gb-frame-del" title={t('删除注释框（卡片保留）') + ' (Delete)'} onPointerDown={(e) => e.stopPropagation()} onClick={() => dropFrame(f.id)}>
@@ -581,7 +599,7 @@ export default function GridBoard({
         region,
         boxes: [...boxes.values()],
         routes,
-        frames: frames.map((f) => ({ x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, text: f.text })),
+        frames: frames.map((f) => ({ x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, text: f.text, color: f.color ? FRAME_COLORS[f.color] : undefined, highlight: f.highlight })),
         color: (k) => typeOf(k).color,
         kindName: (k) => kindLabel(k),
         cardName: (id) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? ''),

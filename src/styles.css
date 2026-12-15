@@ -1078,3 +1078,18 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-card.titleonly > .gb-head { justify-content: flex-start; text-align: left; width: 100%; }
 .gb-card.titleonly > .gb-head .gb-edit { text-align: left; }
 .gb-card.titleonly > .gb-head { font-size: 15px; line-height: 22px; }
+
+/* annotation frames: a colour of their own, and a highlighted (stronger) look */
+.gb-frame.tinted { border-color: color-mix(in srgb, var(--fc) 60%, #fff); background: color-mix(in srgb, var(--fc) 8%, transparent); }
+.gb-frame.tinted .gb-frame-bar { color: color-mix(in srgb, var(--fc) 85%, #000); }
+.gb-frame.hl { border: 2px solid var(--fc); background: color-mix(in srgb, var(--fc) 20%, transparent); }
+.gb-frame.hl .gb-frame-bar { color: color-mix(in srgb, var(--fc) 85%, #000); }
+.gb-frame.sel.tinted, .gb-frame.sel.hl { background: color-mix(in srgb, var(--fc) 14%, transparent); }
+.gb-frame.sel.hl { background: color-mix(in srgb, var(--fc) 20%, transparent); }
+.gb-frame-look { display: flex; align-items: center; gap: 4px; margin-left: auto; padding: 2px 4px; background: #fff; border-radius: 10px; box-shadow: 0 0 0 1px #e2ded6; flex-shrink: 0; }
+.gb-frame-look + .gb-frame-del { margin-left: 6px; }
+.gb-fc { width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.gb-fc.none { background: rgba(240,237,231,1); box-shadow: inset 0 0 0 1px #c9c3b8; }
+.gb-fc.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #3b3934; }
+.gb-fhl { width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: #b8b2a7; font-size: 12px; cursor: pointer; border-radius: 4px; }
+.gb-fhl.on { color: #c9971c; }

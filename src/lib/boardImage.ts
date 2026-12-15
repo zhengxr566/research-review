@@ -8,7 +8,7 @@ import type { Card, CardLink } from '../db';
 type Pt = { x: number; y: number };
 export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean };
 export type ImgRoute = { l: CardLink; pts: Pt[]; st: { c: string; w: number; dash?: string; m: string }; mid: Pt };
-export type ImgFrame = { x: number; y: number; w: number; h: number; text?: string };
+export type ImgFrame = { x: number; y: number; w: number; h: number; text?: string; color?: string; highlight?: boolean };
 export type ImgInput = {
   region: { x: number; y: number; w: number; h: number };
   boxes: ImgBox[];
@@ -105,17 +105,18 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
   // frames (annotation boxes) underneath everything
   for (const f of inp.frames) {
     if (!inView(f)) continue;
+    const fc = f.color ?? '#8a847a';
     roundRect(ctx, f.x, f.y, f.w, f.h, 12);
-    ctx.fillStyle = 'rgba(240,237,231,.5)';
+    ctx.fillStyle = f.highlight ? mix(fc, 0.2) : f.color ? mix(fc, 0.08) : 'rgba(240,237,231,.5)';
     ctx.fill();
-    ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = '#c9c3b8';
-    ctx.lineWidth = 1;
+    if (!f.highlight) ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = f.highlight ? fc : f.color ? mix(fc, 0.6) : '#c9c3b8';
+    ctx.lineWidth = f.highlight ? 2 : 1;
     ctx.stroke();
     ctx.setLineDash([]);
     if (f.text) {
       ctx.font = font(12.5, 700);
-      ctx.fillStyle = '#57534c';
+      ctx.fillStyle = f.color || f.highlight ? fc : '#57534c';
       ctx.fillText(fit(ctx, f.text, f.w - 20), f.x + 10, f.y + 16);
     }
   }
