@@ -43,10 +43,12 @@ const sideRoute = (a: Pt, sa: Side, b: Pt, sb: Side, A: { x: number; y: number; 
   const ea = { x: a.x + da.x * G, y: a.y + da.y * G }; // a short stub straight out of each side
   const eb = { x: b.x + db_.x * G, y: b.y + db_.y * G };
   if (horiz(sa) && horiz(sb)) {
-    const forward = (sa === 'r' && sb === 'l' && ea.x <= eb.x) || (sa === 'l' && sb === 'r' && ea.x >= eb.x);
+    // facing each other with any gap at all: straight across (or one step), however close the cards are
+    const forward = (sa === 'r' && sb === 'l' && a.x < b.x) || (sa === 'l' && sb === 'r' && a.x > b.x);
     if (forward) {
       const lo = Math.min(a.x, b.x) + 10, hi = Math.max(a.x, b.x) - 10;
-      const mx = bend !== undefined && bend >= lo && bend <= hi ? bend : snap((a.x + b.x) / 2);
+      const mid = Math.abs(b.x - a.x) >= 2 * G ? snap((a.x + b.x) / 2) : (a.x + b.x) / 2;
+      const mx = bend !== undefined && bend >= lo && bend <= hi ? bend : mid;
       return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
     }
     if (sa === sb) {
@@ -59,10 +61,11 @@ const sideRoute = (a: Pt, sa: Side, b: Pt, sb: Side, A: { x: number; y: number; 
     return [a, ea, { x: ea.x, y: my }, { x: eb.x, y: my }, eb, b];
   }
   if (!horiz(sa) && !horiz(sb)) {
-    const forward = (sa === 'b' && sb === 't' && ea.y <= eb.y) || (sa === 't' && sb === 'b' && ea.y >= eb.y);
+    const forward = (sa === 'b' && sb === 't' && a.y < b.y) || (sa === 't' && sb === 'b' && a.y > b.y);
     if (forward) {
       const lo = Math.min(a.y, b.y) + 10, hi = Math.max(a.y, b.y) - 10;
-      const my = bend !== undefined && bend >= lo && bend <= hi ? bend : snap((a.y + b.y) / 2);
+      const mid = Math.abs(b.y - a.y) >= 2 * G ? snap((a.y + b.y) / 2) : (a.y + b.y) / 2;
+      const my = bend !== undefined && bend >= lo && bend <= hi ? bend : mid;
       return [a, { x: a.x, y: my }, { x: b.x, y: my }, b];
     }
     if (sa === sb) {
@@ -903,8 +906,8 @@ export default function GridBoard({
         by = Math.min(B.y + B.head + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
       } else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, B.head + 20);
       let pts: Pt[];
-      const below = B.y >= A.y + A.h + 20 && B.x < A.x + A.w && B.x + B.w > A.x;
-      const above = A.y >= B.y + B.h + 20 && B.x < A.x + A.w && B.x + B.w > A.x;
+      const below = B.y > A.y + A.h && B.x < A.x + A.w && B.x + B.w > A.x;
+      const above = A.y > B.y + B.h && B.x < A.x + A.w && B.x + B.w > A.x;
       if ((below || above) && !l.fromRow && !l.toRow) {
         const x1 = A.x + A.w / 2,
           x2 = B.x + B.w / 2;
@@ -912,19 +915,19 @@ export default function GridBoard({
           y2 = below ? B.y : B.y + B.h;
         const bent = bendDrag?.id === l.id ? bendDrag.v : l.bends?.[netId];
         const lo = Math.min(y1, y2) + 10, hi = Math.max(y1, y2) - 10;
-        const my = bent !== undefined && bent >= lo && bent <= hi ? bent : snap((y1 + y2) / 2);
+        const my = bent !== undefined && bent >= lo && bent <= hi ? bent : Math.abs(y2 - y1) < 40 ? (y1 + y2) / 2 : snap((y1 + y2) / 2);
         pts = [{ x: x1, y: y1 }, { x: x1, y: my }, { x: x2, y: my }, { x: x2, y: y2 }];
-      } else if (B.x >= A.x + A.w + 30) {
+      } else if (B.x > A.x + A.w) {
         const x1 = A.x + A.w,
           x2 = B.x;
         const slots = Math.max(1, Math.floor((x2 - x1 - 40) / 10));
-        const cx = bentX(l, x1 + 10, x2 - 10) ?? x1 + 20 + (hash(l.id) % slots) * 10;
+        const cx = bentX(l, x1 + 10, x2 - 10) ?? (x2 - x1 < 40 ? (x1 + x2) / 2 : x1 + 20 + (hash(l.id) % slots) * 10);
         pts = [{ x: x1, y: ay }, { x: cx, y: ay }, { x: cx, y: by }, { x: x2, y: by }];
-      } else if (A.x >= B.x + B.w + 30) {
+      } else if (A.x > B.x + B.w) {
         const x1 = A.x,
           x2 = B.x + B.w;
         const slots = Math.max(1, Math.floor((x1 - x2 - 40) / 10));
-        const cx = bentX(l, x2 + 10, x1 - 10) ?? x2 + 20 + (hash(l.id) % slots) * 10;
+        const cx = bentX(l, x2 + 10, x1 - 10) ?? (x1 - x2 < 40 ? (x1 + x2) / 2 : x2 + 20 + (hash(l.id) % slots) * 10);
         pts = [{ x: x1, y: ay }, { x: cx, y: ay }, { x: cx, y: by }, { x: x2, y: by }];
       } else {
         const right = Math.max(A.x + A.w, B.x + B.w);
