@@ -187,6 +187,7 @@ export interface BoardCard {
   y: number;
   text?: string; // note cards: the note (first line is the title)
   color?: string; // card colour name; frames: their colour (FRAME_COLORS key)
+  collapsed?: boolean; // cards: their branch (the cards under them) is folded away on this board
   highlight?: boolean; // frames: drawn stronger, with a solid coloured border
   pinned?: boolean; // paper cards: kept on the board even when not linked to a question
   w?: number; // size set by hand (cards: width and least height; frames: their box)

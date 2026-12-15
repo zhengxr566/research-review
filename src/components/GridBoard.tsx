@@ -234,12 +234,39 @@ export default function GridBoard({
   }, [placed]);
 
   // ---- geometry: every size is fixed, so lines can point at single rows ----
+  // ---- branches: a card's branch is the cards under it (what feeds or is listed in it, and on down); it can be folded away ----
+  const branch = useMemo(() => {
+    const onBoard = new Set((placed ?? []).filter((b) => b.ref.startsWith('c:')).map((b) => b.ref.slice(2)));
+    const kids = new Map<string, string[]>();
+    for (const l of links) {
+      const f = cards.get(l.from), to = cards.get(l.to);
+      if (!f || !to || !onBoard.has(f.id) || !onBoard.has(to.id)) continue;
+      const [parent, child] = isList(f.kind) && isList(to.kind) ? [f.id, to.id] : [to.id, f.id];
+      kids.set(parent, [...(kids.get(parent) ?? []), child]);
+    }
+    const under = (id: string) => {
+      const seen = new Set<string>();
+      const stack = [...(kids.get(id) ?? [])];
+      while (stack.length) {
+        const x = stack.pop()!;
+        if (x === id || seen.has(x)) continue;
+        seen.add(x);
+        stack.push(...(kids.get(x) ?? []));
+      }
+      return seen;
+    };
+    const folded = (placed ?? []).filter((b) => b.ref.startsWith('c:') && b.collapsed).map((b) => b.ref.slice(2));
+    const hidden = new Set<string>();
+    for (const id of folded) if (!hidden.has(id)) for (const x of under(id)) hidden.add(x);
+    return { under, hidden, folded: new Set(folded) };
+  }, [placed, links, cards]);
+
   const boxes = useMemo(() => {
     const out = new Map<string, Box>();
     for (const b of placed ?? []) {
       if (!b.ref.startsWith('c:')) continue;
       const card = cards.get(b.ref.slice(2));
-      if (!card) continue;
+      if (!card || branch.hidden.has(card.id)) continue;
       // a topic lists the cards linked into it, and the topics it links to (topic A → topic B: B is listed in A)
       const listedIn = (l: CardLink) => { const f = cards.get(l.from), to = cards.get(l.to); return !!f && !!to && (isList(f.kind) && isList(to.kind) ? l.from : l.to) === card.id; };
       const only = isTitleOnly(card);
@@ -260,7 +287,7 @@ export default function GridBoard({
       out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, head });
     }
     return out;
-  }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
     if (!rowId || isText(b.card)) return null;
@@ -784,6 +811,11 @@ export default function GridBoard({
   };
 
   // ---- menus ----
+  const toggleFold = async (b: Box) => {
+    const rec = placed?.find((x) => x.id === b.ref);
+    await remember('boardCards', [b.ref]);
+    await db.boardCards.update(b.ref, { collapsed: rec?.collapsed ? undefined : true });
+  };
   const cardMenu = (e: React.MouseEvent, b: Box) => {
     e.preventDefault();
     e.stopPropagation();
@@ -792,6 +824,7 @@ export default function GridBoard({
     const items: MenuItem[] = [
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
       ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
+      ...(branch.folded.has(c.id) || branch.under(c.id).size ? [{ label: branch.folded.has(c.id) ? t('展开分支') : t('收起分支（{n} 张）', { n: branch.under(c.id).size }), onClick: () => toggleFold(b) }] : []),
       ...(c.kind !== 'topic' ? [{ label: c.asText ? t('改为条目') : t('改为文本笔记'), onClick: () => updateCard(c.id, { asText: c.asText ? undefined : true }) }] : []),
       ...(c.kind === 'topic' ? [{ label: c.titleOnly ? t('显示列表和笔记') : t('只显示标题（上下居中）'), onClick: () => updateCard(c.id, { titleOnly: c.titleOnly ? undefined : true }) }] : []),
       ...(isTitleOnly(c) ? [] : [{ label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) }]),
@@ -985,6 +1018,15 @@ export default function GridBoard({
         onDoubleClick={async (e) => (e.stopPropagation(), setEditing(txt && !(e.target as HTMLElement).closest('.gb-head') ? { card: c.id, text: true } : c.noTitle && c.kind !== 'topic' ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
         onContextMenu={(e) => cardMenu(e, b)}
       >
+        {(() => {
+          const folded = branch.folded.has(c.id);
+          const n = folded || sel ? branch.under(c.id).size : 0;
+          return n > 0 ? (
+            <button className={'gb-fold' + (folded ? ' on' : '')} title={folded ? t('展开分支') : t('收起分支（{n} 张）', { n })} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => (e.stopPropagation(), toggleFold(b))}>
+              {folded ? '+' + n : '−'}
+            </button>
+          ) : null;
+        })()}
         {(!c.noTitle || isTitleOnly(c)) && <div className="gb-head" title={c.title}>
           {editTitle ? (
             <InlineEdit value={c.title} placeholder={t('标题')} onDone={(v) => (setEditing(null), v !== null && v.trim() !== c.title && updateCard(c.id, { title: v.trim() }))} />

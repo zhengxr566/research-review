@@ -1106,3 +1106,9 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .cp-url a.mini { display: inline-flex; align-items: center; justify-content: center; }
 .gb-url { flex-shrink: 0; margin-left: 4px; display: inline-flex; color: color-mix(in srgb, var(--tc) 80%, #000); opacity: .7; }
 .gb-url:hover { opacity: 1; }
+
+/* fold a card's branch: a small pill on the card's top-right border */
+.gb-fold { position: absolute; top: -10px; right: 10px; z-index: 3; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; border: 1.5px solid var(--tc); background: #fff;
+  color: color-mix(in srgb, var(--tc) 85%, #000); font: 600 11px/15px var(--font); cursor: pointer; }
+.gb-fold:hover { background: color-mix(in srgb, var(--tc) 12%, #fff); }
+.gb-fold.on { background: var(--tc); color: #fff; }
