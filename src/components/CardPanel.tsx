@@ -1,10 +1,32 @@
 import { useEffect, useState } from 'react';
 import type { Card, CardLink, Paper } from '../db';
 import { useCardTypes } from '../lib/cardTypes';
-import { addRow, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addRow, cleanUrl, safeUrl, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
 import { confirmDialog } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
+
+/** the card's web address: typed freely, cleaned up when leaving the field, opened in the browser */
+function UrlField({ card }: { card: Card }) {
+  const [v, setV] = useState(card.url ?? '');
+  useEffect(() => setV(card.url ?? ''), [card.url]);
+  const save = () => {
+    const u = cleanUrl(v);
+    setV(u);
+    if (u !== (card.url ?? '')) updateCard(card.id, { url: u || undefined });
+  };
+  const href = safeUrl(card.url);
+  return (
+    <div className="cp-url">
+      <input type="url" value={v} placeholder={t('https://… 或 DOI')} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} />
+      {href && (
+        <a className="mini" href={href} target="_blank" rel="noreferrer" title={t('在浏览器中打开')}>
+          <Icon name="external" size={13} />
+        </a>
+      )}
+    </div>
+  );
+}
 
 function Field({ value, onSave, rows = 1, placeholder, className }: { value: string; onSave: (v: string) => void; rows?: number; placeholder?: string; className?: string }) {
   const [v, setV] = useState(value);
@@ -132,6 +154,11 @@ export default function CardPanel({
           <button className="pq-add" onClick={() => addRow(c.id)}><Icon name="plus" size={13} /> {t('添加条目')}</button>
         </div>
       )}
+
+      <div className="field">
+        <span>{t('网址')}</span>
+        <UrlField key={'u' + c.id} card={c} />
+      </div>
 
       <label className="field">
         <span>{c.asText && c.kind !== 'topic' ? t('文本笔记（显示在卡片上）') : t('笔记')}</span>

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
 import { drawBoardImage, safeScale } from '../lib/boardImage';
 import { db, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
-import { addFrame, addRow, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addFrame, addRow, safeUrl, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
@@ -990,6 +990,11 @@ export default function GridBoard({
             <InlineEdit value={c.title} placeholder={t('标题')} onDone={(v) => (setEditing(null), v !== null && v.trim() !== c.title && updateCard(c.id, { title: v.trim() }))} />
           ) : (
             <span>{c.title || <i className="gb-ph">{kindLabel(c.kind)}</i>}</span>
+          )}
+          {safeUrl(c.url) && !editTitle && (
+            <a className="gb-url" href={safeUrl(c.url)} target="_blank" rel="noreferrer" title={c.url} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+              <Icon name="external" size={12} />
+            </a>
           )}
         </div>}
         {c.kind === 'source' && c.paperId && (

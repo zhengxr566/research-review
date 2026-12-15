@@ -92,6 +92,19 @@ export async function linkCards(from: string, to: string, opts: { fromRow?: stri
   return id;
 }
 
+/** a typed web address made usable: adds https:// when no scheme is given; only http(s) addresses are kept */
+export function cleanUrl(v: string) {
+  const s = v.trim();
+  if (!s) return '';
+  if (/^doi:\s*/i.test(s)) return 'https://doi.org/' + s.replace(/^doi:\s*/i, '');
+  if (/^10\.\d{4,}\//.test(s)) return 'https://doi.org/' + s;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return '';
+  return 'https://' + s;
+}
+/** an address safe to open (http/https only) */
+export const safeUrl = (u?: string) => (u && /^https?:\/\//i.test(u) ? u : undefined);
+
 export const updateLink = (id: string, changes: Partial<CardLink>) => db.cardLinks.update(id, changes);
 export const deleteLink = (id: string) => db.cardLinks.delete(id);
 

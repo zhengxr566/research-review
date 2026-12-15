@@ -1099,3 +1099,10 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-frame.sel > .gb-handle, .gb.connecting .gb-frame > .gb-handle { opacity: 1; }
 .gb-frame > .gb-handle { pointer-events: none; }
 .gb-frame.sel > .gb-handle { pointer-events: auto; }
+
+/* a card's web address: field in the details, small mark on the board */
+.cp-url { display: flex; gap: 6px; align-items: center; }
+.cp-url input { flex: 1; min-width: 0; }
+.cp-url a.mini { display: inline-flex; align-items: center; justify-content: center; }
+.gb-url { flex-shrink: 0; margin-left: 4px; display: inline-flex; color: color-mix(in srgb, var(--tc) 80%, #000); opacity: .7; }
+.gb-url:hover { opacity: 1; }

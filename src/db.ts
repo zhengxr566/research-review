@@ -152,6 +152,7 @@ export interface Card {
   rows: CardRow[];
   note: string;
   paperId?: string; // source cards: the library paper it stands for
+  url?: string; // a web address kept with the card (http/https)
   noTitle?: boolean; // the title is kept but not shown on the board
   titleOnly?: boolean; // topic cards: only the title, centred in the box (the list and note are hidden)
   asText?: boolean; // shown as a free-text note (its note) instead of entries; the entries are kept
