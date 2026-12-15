@@ -44,7 +44,7 @@ export default function CardPanel({
   const p = c.paperId ? paperMap.get(c.paperId) : undefined;
   const inc = links.filter((l) => l.to === c.id && cards.has(l.from));
   const outg = links.filter((l) => l.from === c.id && cards.has(l.to));
-  const name = (id: string) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? '');
+  const name = (id: string) => (id.includes('|f:') ? t('注释框') : cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? ''));
   const rowText = (cardId: string, rowId?: string) => (rowId ? cards.get(cardId)?.rows.find((r) => r.id === rowId)?.text : undefined);
   const hits = paperQuery.trim()
     ? [...paperMap.values()].filter((x) => (x.title + ' ' + x.authors.join(' ') + ' ' + (x.year ?? '')).toLowerCase().includes(paperQuery.trim().toLowerCase())).slice(0, 8)

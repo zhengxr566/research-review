@@ -210,6 +210,19 @@ export default function GridBoard({
 
   // ---- frames: boxes drawn around some cards, with a note; moving one moves the cards inside ----
   const frames = useMemo(() => (placed ?? []).filter((b) => b.ref.startsWith('f:')).map((b) => (frameDrag?.id === b.id ? { ...b, x: b.x + frameDrag.dx, y: b.y + frameDrag.dy } : sizeDrag?.id === b.id ? { ...b, w: sizeDrag.w, h: sizeDrag.h } : b)), [placed, frameDrag, sizeDrag]);
+  // annotation frames can be the end of a line too: the same box shape as a card, with a stand-in card
+  const frameBoxes = useMemo(() => {
+    const out = new Map<string, Box>();
+    for (const f of frames) out.set(f.id, { id: f.id, card: { id: f.id, kind: 'frame' as CardKind, title: f.text ?? '', rows: [], note: '', createdAt: 0, updatedAt: 0 }, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, ref: f.id, bullets: [], head: HEAD });
+    return out;
+  }, [frames]);
+  /** the frame whose edge (or title bar) is at world point w: a line dropped there snaps to the frame; deeper inside stays free for new cards */
+  const frameAt = (w: Pt) => {
+    const M = 14;
+    const near = (f: Box) => w.x >= f.x - M && w.x <= f.x + f.w + M && w.y >= f.y - M && w.y <= f.y + f.h + M && (w.y <= f.y + 32 || w.x <= f.x + M || w.x >= f.x + f.w - M || w.y >= f.y + f.h - M);
+    return [...frameBoxes.values()].filter(near).sort((a, z) => a.w * a.h - z.w * z.h)[0]?.id;
+  };
+  const anyBox = (id: string) => boxes.get(id) ?? frameBoxes.get(id);
   const inFrame = useMemo(() => {
     const m = new Map<string, string>(); // card id → the smallest frame holding it
     const fs = (placed ?? []).filter((b) => b.ref.startsWith('f:')).sort((a, b) => (b.w ?? 0) * (b.h ?? 0) - (a.w ?? 0) * (a.h ?? 0));
@@ -340,7 +353,7 @@ export default function GridBoard({
   const hlOf = (id: string) => !!placed?.find((x) => x.id === id)?.highlight;
   const setFrameLook = async (id: string, ch: { color?: string; highlight?: boolean }) => (await remember('boardCards', [id]), db.boardCards.update(id, ch));
   const renderFrame = (f: { id: string; x: number; y: number; w?: number; h?: number; text?: string; color?: string; highlight?: boolean }) => (
-    <div key={f.id} className={'gb-frame' + (selFrame === f.id ? ' sel' : '') + (f.color && FRAME_COLORS[f.color] ? ' tinted' : '') + (f.highlight ? ' hl' : '')} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ['--fc' as string]: (f.color && FRAME_COLORS[f.color]) || '#8a847a' }}>
+    <div key={f.id} className={'gb-frame' + (selFrame === f.id ? ' sel' : '') + (f.color && FRAME_COLORS[f.color] ? ' tinted' : '') + (f.highlight ? ' hl' : '')} style={{ left: f.x, top: f.y, width: f.w, height: f.h, ['--fc' as string]: (f.color && FRAME_COLORS[f.color]) || '#8a847a', ['--tc' as string]: (f.color && FRAME_COLORS[f.color]) || '#8a847a' }}>
       <div className="gb-frame-bar" onPointerDown={(e) => frameDown(e, f.id)} onDoubleClick={(e) => (e.stopPropagation(), setEditFrame(f.id))} onContextMenu={(e) => frameMenu(e, f.id)} title={t('拖动移动整组；双击编辑注释；右键删除')}>
         {editFrame === f.id ? (
           <InlineEdit value={f.text ?? ''} placeholder={t('写一句注释…')} onDone={(v) => (setEditFrame(null), v !== null && db.boardCards.update(f.id, { text: v.trim() }))} />
@@ -362,6 +375,9 @@ export default function GridBoard({
           </button>
         )}
       </div>
+      {(['t', 'r', 'b', 'l'] as const).map((side) => (
+        <span key={side} className={'gb-handle s-' + side} title={t('拖到卡片上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, f.id, undefined, side)} />
+      ))}
       <span className="gb-frame-size" onPointerDown={(e) => sizeDown(e, { id: f.id, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }, f.id)} />
     </div>
   );
@@ -381,7 +397,11 @@ export default function GridBoard({
     await fn();
     st.setStatus(t('已撤销')), setTimeout(() => st.setStatus(''), 1500);
   };
-  const dropFrame = async (id: string) => (await remember('boardCards', [id]), setSelFrame(null), db.boardCards.delete(id));
+  const dropFrame = async (id: string) => {
+    const ls = links.filter((l) => l.from === id || l.to === id).map((l) => l.id);
+    if (ls.length) (await remember('cardLinks', ls), await db.cardLinks.bulkDelete(ls));
+    await remember('boardCards', [id]), setSelFrame(null), await db.boardCards.delete(id);
+  };
   // note cards belong to the board they annotate: Delete removes them for good (undoable)
   const dropNote = async (id: string) => {
     const [card, ls, bs] = await Promise.all([db.cards.get(id), db.cardLinks.filter((l) => l.from === id || l.to === id).toArray(), db.boardCards.filter((b) => b.ref === 'c:' + id).toArray()]);
@@ -702,10 +722,10 @@ export default function GridBoard({
         setConnect(null);
         if (!moved) return;
         const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-        const to = el?.closest<HTMLElement>('[data-card]')?.dataset.card;
         const toRow = el?.closest<HTMLElement>('[data-row]')?.dataset.row;
+        const to = el?.closest<HTMLElement>('[data-card]')?.dataset.card ?? (el?.closest('.gb-tools, .gb-zoom') ? undefined : frameAt(toWorld(ev.clientX, ev.clientY)));
         if (to && to !== from) {
-          const tb = boxes.get(to);
+          const tb = anyBox(to);
           const toSide = !toRow && fromSide && tb ? nearestSide(tb, toWorld(ev.clientX, ev.clientY)) : undefined;
           await linkCards(from, to, { fromRow, toRow, fromSide, toSide });
         } else if (!to) {
@@ -733,7 +753,7 @@ export default function GridBoard({
         setEndDrag(null);
         if (!moved) return;
         const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-        const id = el?.closest<HTMLElement>('[data-card]')?.dataset.card;
+        const id = el?.closest<HTMLElement>('[data-card]')?.dataset.card ?? (el?.closest('.gb-tools, .gb-zoom') ? undefined : frameAt(toWorld(ev.clientX, ev.clientY)));
         const row = el?.closest<HTMLElement>('[data-row]')?.dataset.row;
         const other = end === 'from' ? l.to : l.from;
         if (!id || id === other) return; // dropped on empty space or on the other end: no change
@@ -741,7 +761,7 @@ export default function GridBoard({
         if (cur[0] === id && cur[1] === row) return;
         const bends = { ...(l.bends ?? {}) };
         delete bends[netId]; // the old bend no longer fits the new route
-        const tb = boxes.get(id);
+        const tb = anyBox(id);
         const side = !row && tb ? nearestSide(tb, toWorld(ev.clientX, ev.clientY)) : undefined;
         await setLink(l.id, end === 'from' ? { from: id, fromRow: row, fromSide: side, bends } : { to: id, toRow: row, toSide: side, bends });
         onSelect(null);
@@ -862,8 +882,8 @@ export default function GridBoard({
     };
     const out: { l: CardLink; pts: Pt[]; st: ReturnType<typeof styleOf>; mid: Pt; vertical: boolean }[] = [];
     for (const l of links) {
-      const A = boxes.get(l.from),
-        B = boxes.get(l.to);
+      const A = anyBox(l.from),
+        B = anyBox(l.to);
       if (!A || !B) continue;
       const base = styleOf(l, A.card, B.card);
       const st = l.dash === 'solid' ? { ...base, dash: undefined } : l.dash === 'dashed' ? { ...base, dash: base.dash ?? '7 5' } : base;
@@ -939,7 +959,7 @@ export default function GridBoard({
       out.push({ l, pts, st, mid, vertical });
     }
     return out;
-  }, [links, boxes, bendDrag, netId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [links, boxes, frameBoxes, bendDrag, netId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const f = filter.trim().toLowerCase();
   const matches = (c: Card) => !f || (c.title + ' ' + c.note + ' ' + c.rows.map((r) => r.text).join(' ')).toLowerCase().includes(f);

@@ -1093,3 +1093,9 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-fc.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #3b3934; }
 .gb-fhl { width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: #b8b2a7; font-size: 12px; cursor: pointer; border-radius: 4px; }
 .gb-fhl.on { color: #c9971c; }
+
+/* a selected annotation frame shows connection points on its four sides */
+.gb-frame > .gb-handle { pointer-events: auto; opacity: 0; }
+.gb-frame.sel > .gb-handle, .gb.connecting .gb-frame > .gb-handle { opacity: 1; }
+.gb-frame > .gb-handle { pointer-events: none; }
+.gb-frame.sel > .gb-handle { pointer-events: auto; }
