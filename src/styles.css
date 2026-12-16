@@ -1118,3 +1118,12 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-linkbar .gb-lc.gray { background: #a7a29a; }
 .gb-linkbar .gb-lc.black { background: #33363b; }
 .gb-linkbar .gb-lc.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--accent); }
+
+/* annotation frames: right and bottom edges resize while Ctrl (⌘) is held, like cards */
+.gb-fsize-r, .gb-fsize-b { position: absolute; pointer-events: none; }
+.gb-fsize-r { top: 14px; right: -4px; bottom: 14px; width: 8px; cursor: ew-resize; }
+.gb-fsize-b { left: 14px; right: 14px; bottom: -4px; height: 8px; cursor: ns-resize; }
+.gb.sizing .gb-fsize-r, .gb.sizing .gb-fsize-b { pointer-events: auto; }
+.gb.sizing .gb-fsize-r:hover { background: linear-gradient(90deg, transparent 3px, color-mix(in srgb, var(--fc) 55%, transparent) 3px, color-mix(in srgb, var(--fc) 55%, transparent) 5px, transparent 5px); }
+.gb.sizing .gb-fsize-b:hover { background: linear-gradient(transparent 3px, color-mix(in srgb, var(--fc) 55%, transparent) 3px, color-mix(in srgb, var(--fc) 55%, transparent) 5px, transparent 5px); }
+.gb.sizing .gb-frame > .gb-handle { opacity: 0 !important; pointer-events: none; }

@@ -405,6 +405,8 @@ export default function GridBoard({
       {(['t', 'r', 'b', 'l'] as const).map((side) => (
         <span key={side} className={'gb-handle s-' + side} title={t('拖到卡片上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, f.id, undefined, side)} />
       ))}
+      <span className="gb-fsize-r" title={t('按住 Ctrl 拖动调整宽度')} onPointerDown={(e) => sizeDown(e, { id: f.id, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }, f.id, 'x')} />
+      <span className="gb-fsize-b" title={t('按住 Ctrl 拖动调整高度')} onPointerDown={(e) => sizeDown(e, { id: f.id, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }, f.id, 'y')} />
       <span className="gb-frame-size" onPointerDown={(e) => sizeDown(e, { id: f.id, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120 }, f.id)} />
     </div>
   );
