@@ -1,5 +1,6 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { arxivDoi, findArxivId } from './crossref';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -85,6 +86,11 @@ export async function extractInfo(data: ArrayBuffer, fileName: string): Promise<
     const head = info.fullText.slice(0, Math.min(20000, refAt >= 0 ? refAt + 500 : 20000));
     const m = joinBroken(texts[0] ?? '').match(DOI_RE) ?? joinBroken(head).match(DOI_RE);
     if (m) info.doi = cleanDoi(m[1]);
+  }
+  if (!info.doi) {
+    // arXiv papers carry no DOI in the text, but the first page is stamped "arXiv:2301.12345v2"
+    const ax = findArxivId((texts[0] ?? '').slice(0, 6000));
+    if (ax) info.doi = arxivDoi(ax);
   }
   const y = guessYear(texts[0] ?? '');
   if (y) info.year = y;

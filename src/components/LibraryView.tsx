@@ -23,7 +23,7 @@ import { DT_PAPERS } from './Sidebar';
 import Icon from './Icon';
 import { t } from '../i18n';
 
-type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt' | 'type';
+type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt' | 'type' | 'colls';
 
 /** Table columns; widths and visibility can be changed by the user and are remembered */
 type ColKey = SortKey;
@@ -39,6 +39,7 @@ const COLS: Col[] = [
   { key: 'title', label: () => t('标题'), cls: 'c-title', width: 0, min: 120 },
   { key: 'year', label: () => t('年份'), cls: 'c-year', width: 62, min: 44 },
   { key: 'type', label: () => t('类型'), cls: 'c-type', width: 78, min: 44 },
+  { key: 'colls', label: () => t('文献集'), cls: 'c-coll', width: 130, min: 50 },
   { key: 'journal', label: () => t('期刊'), cls: 'c-jour', width: 180, min: 60 },
   { key: 'volume', label: () => t('卷(期)'), cls: 'c-vol', width: 80, min: 44 },
   { key: 'doi', label: () => 'DOI', cls: 'c-doi', width: 190, min: 60 },
@@ -116,6 +117,12 @@ export default function LibraryView() {
   const lastClicked = useRef<string | null>(null);
 
   const collectionId = filter.kind === 'collection' ? filter.id : null;
+  /** a collection's name with its parents, e.g. 「都市 / 景観」 */
+  const collPath = (id: string | null): string => {
+    const c = collections.find((x) => x.id === id);
+    return c ? (c.parentId ? collPath(c.parentId) + ' / ' : '') + c.name : '';
+  };
+  const collNames = (p: Paper) => p.collectionIds.map((id) => collections.find((c) => c.id === id)?.name).filter(Boolean).join('、');
   const title =
     filter.kind === 'all' ? t('全部文献')
     : filter.kind === 'recent' ? t('最近添加')
@@ -146,9 +153,10 @@ export default function LibraryView() {
       : sort.key === 'year' ? p.year ?? 0
       : sort.key === 'addedAt' ? p.addedAt
       : sort.key === 'type' ? PAPER_TYPES.indexOf(paperType(p))
+      : sort.key === 'colls' ? collNames(p) || '\uffff'
       : ((p[sort.key] as string) ?? '').toLowerCase();
     return [...list].sort((a, b) => (val(a) > val(b) ? sort.dir : val(a) < val(b) ? -sort.dir : 0));
-  }, [papers, filter, query, fullText, sort]);
+  }, [papers, filter, query, fullText, sort, collections]);
 
   const onRowClick = (e: React.MouseEvent, id: string) => {
     if (e.shiftKey && lastClicked.current) {
@@ -220,8 +228,16 @@ export default function LibraryView() {
       { label: p.favorite ? t('取消收藏') : t('收藏'), onClick: () => ids.forEach((id) => updatePaper(id, { favorite: !p.favorite })) },
       { label: p.read ? t('标为未读') : t('标为已读'), onClick: () => ids.forEach((id) => updatePaper(id, { read: !p.read })) },
       {
-        label: t('加入文献集'),
-        submenu: collections.length ? collections.map((c) => ({ label: c.name, onClick: () => addPapersToCollection(ids, c.id) })) : [{ label: t('（暂无文献集）'), disabled: true }],
+        // a paper can be in several collections at once: one record, one PDF, the same annotations everywhere
+        label: t('文献集（可同时放入多个）'),
+        submenu: collections.length
+          ? [...collections]
+              .sort((a, b) => collPath(a.id).localeCompare(collPath(b.id)))
+              .map((c) => {
+                const all = ids.every((id) => papers.find((x) => x.id === id)?.collectionIds.includes(c.id));
+                return { label: (all ? '✓ ' : '　 ') + collPath(c.id), onClick: () => (all ? removePapersFromCollection(ids, c.id) : addPapersToCollection(ids, c.id)) };
+              })
+          : [{ label: t('（暂无文献集）'), disabled: true }],
       },
       {
         label: t('加入主题库'),
@@ -271,7 +287,10 @@ export default function LibraryView() {
         label: t('删除 {n} 篇文献', { n: ids.length }),
         danger: true,
         onClick: async () => {
-          if (await confirmDialog(t('删除文献'), t('确定删除选中的 {n} 篇文献？其 PDF、批注以及主题库中的相关摘录也会被删除，且无法恢复。', { n: ids.length }))) {
+          // in a collection, say plainly that deleting removes the paper from every collection, not just this one
+          const elsewhere = collectionId && ids.some((id) => (papers.find((x) => x.id === id)?.collectionIds.length ?? 0) > 1);
+          const msg = t('确定删除选中的 {n} 篇文献？其 PDF、批注以及主题库中的相关摘录也会被删除，且无法恢复。', { n: ids.length });
+          if (await confirmDialog(t('删除文献'), elsewhere ? msg + '\n\n' + t('其中有文献也在其他文献集里，删除后在所有文献集中都会消失。只想从这个文献集拿掉，请用「从此文献集移除」。') : msg)) {
             await deletePapers(ids);
             setSelected([]);
           }
@@ -315,6 +334,8 @@ export default function LibraryView() {
         return <td key={c.key} className="c-doi" title={p.doi}>{p.doi ?? ''}</td>;
       case 'type':
         return <td key={c.key} className="c-type">{typeLabel(paperType(p))}</td>;
+      case 'colls':
+        return <td key={c.key} className="c-coll" title={p.collectionIds.map(collPath).filter(Boolean).join('\n')}>{collNames(p)}</td>;
       default:
         return <td key={c.key} className="c-date">{new Date(p.addedAt).toLocaleDateString()}</td>;
     }

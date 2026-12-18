@@ -190,7 +190,7 @@ textarea { resize: vertical; width: 100%; line-height: 1.6; }
 .c-ico { text-align: center !important; padding: 0 2px !important; }
 .c-auth { }
 .c-year { font-variant-numeric: tabular-nums; }
-.c-jour { color: var(--muted) !important; }
+.c-jour, .c-coll { color: var(--muted) !important; }
 .c-date { color: var(--faint) !important; font-variant-numeric: tabular-nums; }
 .c-title { color: var(--text) !important; }
 .c-title.bold { font-weight: 600; }

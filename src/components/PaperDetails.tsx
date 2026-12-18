@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { db, type Paper } from '../db';
 import { attachPdf, updatePaper } from '../lib/actions';
 import { apaReference, inTextCitation, paperType, PAPER_TYPES, toBibTeX, typeLabel, venueLabel } from '../lib/citation';
-import { resolveMetadata } from '../lib/crossref';
+import { normalizeDoi, resolveMetadata } from '../lib/crossref';
 import { useStore } from '../store';
 import PanelResizer from './PanelResizer';
 import PaperCards from './PaperCards';
@@ -202,7 +202,7 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
             <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
           ) : null}
           <div className="doi-row">
-            <Field label="DOI" value={paper.doi ?? ''} onSave={(v) => save({ doi: v.trim() })} />
+            <Field label="DOI" value={paper.doi ?? ''} onSave={(v) => save({ doi: normalizeDoi(v) })} />
             <button onClick={fetchDoi} title={t('根据 DOI（没有时按标题）从 CrossRef 更新年份、期刊等信息')}><Icon name="refresh" size={13} /> {t('获取')}</button>
             <button className="icon-only" disabled={!paper.doi?.trim()} onClick={() => openLink(doiUrl(paper.doi!))} title={t('在浏览器中打开 DOI 链接')}><Icon name="external" size={14} /></button>
           </div>
@@ -233,6 +233,7 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
               ))}
               {!collections.length && <em className="muted">{t('暂无文献集')}</em>}
             </div>
+            {collections.length > 0 && <div className="muted small">{t('可同时勾选多个：PDF 只存一份，批注和摘录在各个文献集里都一样。')}</div>}
           </div>
           {topicNames.length > 0 && (
             <div className="field">
