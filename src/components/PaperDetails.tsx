@@ -7,7 +7,7 @@ import { resolveMetadata } from '../lib/crossref';
 import { useStore } from '../store';
 import PanelResizer from './PanelResizer';
 import PaperCards from './PaperCards';
-import { sourceIdFor } from '../lib/cards';
+import { cleanUrl, sourceIdFor } from '../lib/cards';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -44,6 +44,44 @@ function Field({
         <input value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
       )}
     </label>
+  );
+}
+
+/** One web address row: saved on blur or Enter; the empty row at the end adds a new address */
+function UrlRow({ value, first, onSave, onRemove }: { value: string; first: boolean; onSave: (v: string) => void; onRemove?: () => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const commit = () => {
+    if (v === value) return;
+    const c = cleanUrl(v);
+    if (!value) setV(''); // the new-address row empties again; the address moves into a row of its own
+    onSave(c);
+  };
+  return (
+    <div className="doi-row url-row">
+      <label className="field">
+        {first && <span>URL</span>}
+        <input value={v} placeholder={value ? '' : first ? 'https://…' : t('再添加一个网址…')} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+      </label>
+      <button disabled={!value} onClick={() => openLink(value)} title={t('在浏览器中打开')}><Icon name="external" size={13} /> {t('打开')}</button>
+      {onRemove ? <button className="icon-only" onClick={onRemove} title={t('删除这个网址')}><Icon name="x" size={13} /></button> : <span className="url-gap" />}
+    </div>
+  );
+}
+
+function UrlList({ paper, save }: { paper: Paper; save: (c: Partial<Paper>) => void }) {
+  const all = [paper.url ?? '', ...(paper.urls ?? [])].map((u) => u.trim()).filter(Boolean);
+  const store = (next: string[]) => {
+    const list = next.map((u) => u.trim()).filter(Boolean).filter((u, i, a) => a.indexOf(u) === i);
+    save({ url: list[0] ?? '', urls: list.slice(1) });
+  };
+  return (
+    <div className="url-list">
+      {all.map((u, i) => (
+        <UrlRow key={i + u} value={u} first={i === 0} onSave={(v) => store(all.map((x, j) => (j === i ? v : x)))} onRemove={() => store(all.filter((_, j) => j !== i))} />
+      ))}
+      <UrlRow key={'new' + all.length} value="" first={!all.length} onSave={(v) => v && store([...all, v])} />
+    </div>
   );
 }
 
@@ -158,10 +196,7 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
             <button onClick={fetchDoi} title={t('根据 DOI（没有时按标题）从 CrossRef 更新年份、期刊等信息')}><Icon name="refresh" size={13} /> {t('获取')}</button>
             <button className="icon-only" disabled={!paper.doi?.trim()} onClick={() => openLink(doiUrl(paper.doi!))} title={t('在浏览器中打开 DOI 链接')}><Icon name="external" size={14} /></button>
           </div>
-          <div className="doi-row">
-            <Field label="URL" value={paper.url ?? ''} onSave={(v) => save({ url: v })} />
-            <button disabled={!paper.url?.trim()} onClick={() => openLink(paper.url!)} title={t('在浏览器中打开')}><Icon name="external" size={13} /> {t('打开')}</button>
-          </div>
+          <UrlList paper={paper} save={save} />
           <Field label={t('摘要')} value={paper.abstract ?? ''} onSave={(v) => save({ abstract: v })} multiline />
           <label className="field">
             <span>{t('标签')}</span>

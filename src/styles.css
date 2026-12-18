@@ -1136,3 +1136,7 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .ocr-shade { position: fixed; inset: 0; z-index: 199; }
 .ocr-note { max-width: 260px; white-space: normal; font-size: 11.5px; line-height: 1.5; color: var(--faint); padding: 4px 10px 6px; }
 .textLayer .ocr-word { line-height: 1; }
+
+/* paper details: several web addresses, one row each, an empty row at the end adds another */
+.url-list { display: flex; flex-direction: column; gap: 6px; }
+.url-row .url-gap { flex: none; width: 32px; }

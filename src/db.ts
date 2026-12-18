@@ -10,7 +10,8 @@ export interface Paper {
   issue?: string;
   pages?: string;
   doi?: string;
-  url?: string;
+  url?: string; // first web address (also used in citations)
+  urls?: string[]; // further web addresses
   abstract?: string;
   keywords: string[];
   tags: string[];
