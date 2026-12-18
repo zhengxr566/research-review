@@ -14,6 +14,7 @@ import TopicView from './components/TopicView';
 import RecommendView from './components/RecommendView';
 import CardView from './components/CardView';
 import { migrateQuestions } from './lib/cards';
+import { addSampleOnFirstStart } from './lib/sampleNet';
 import { ensureTypes, startCardTypes } from './lib/cardTypes';
 import Icon from './components/Icon';
 import PanelResizer from './components/PanelResizer';
@@ -163,6 +164,8 @@ export default function App() {
     startCardTypes();
     migrateQuestions()
       .then(() => ensureTypes())
+      .then(() => addSampleOnFirstStart())
+      .then((net) => net && useStore.getState().setQNet(net))
       .catch((e) => console.error('card migration', e));
   }, []);
   const sync = useSync();

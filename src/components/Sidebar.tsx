@@ -13,6 +13,7 @@ import {
   updateTopic,
 } from '../lib/actions';
 import { ensureNets, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
+import { createSampleNet } from '../lib/sampleNet';
 import { askText, confirmDialog, useMenu, useStore, type LibraryFilter } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -279,6 +280,7 @@ export default function Sidebar() {
                       showMenu(e, [
                         { label: t('重命名'), onClick: () => promptRenameNet(n.id, n.name) },
                         { label: t('新建卡片网络…'), onClick: async () => { if (await promptNewNet()) setView({ kind: 'questions' }); } },
+                        { label: t('添加示例网络（日语，展示所有功能）'), onClick: async () => (setQNet(await createSampleNet()), setView({ kind: 'questions' })) },
                         { divider: true, label: '' },
                         { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(n.id, n.name) },
                       ])
