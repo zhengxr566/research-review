@@ -165,7 +165,7 @@ export default function RecommendView({ scope }: { scope: string }) {
 
   return (
     <div className="rec-view">
-      <div className="toolbar">
+      <div className="toolbar" data-tour="recommend">
         <h2>{t('推荐文献')}</h2>
         <select value={scope} onChange={(e) => setView({ kind: 'recommend', scope: e.target.value })} title={t('根据哪个文献集推荐')}>
           <option value="all">{t('全部文献')}</option>

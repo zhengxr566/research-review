@@ -333,7 +333,7 @@ export default function LibraryView() {
       >
         <div className="toolbar">
           <h2>{title}</h2>
-          <button className="primary" onClick={() => fileInput.current?.click()}><Icon name="plus" size={14} /> {t('添加 PDF')}</button>
+          <button className="primary" data-tour="add-pdf" onClick={() => fileInput.current?.click()}><Icon name="plus" size={14} /> {t('添加 PDF')}</button>
           <button onClick={addManual}>{t('手动录入')}</button>
           <button
             onClick={(e) =>
@@ -369,7 +369,7 @@ export default function LibraryView() {
             }}
           />
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap" data-tour="library">
           <table className="paper-table" style={{ minWidth: 102 + 260 + cols.reduce((s, c) => s + (c.key === 'title' ? 0 : widths[c.key] ?? c.width), 0) }}>
             <colgroup>
               <col style={{ width: 34 }} />

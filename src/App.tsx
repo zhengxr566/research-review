@@ -15,6 +15,7 @@ import RecommendView from './components/RecommendView';
 import CardView from './components/CardView';
 import { migrateQuestions } from './lib/cards';
 import { addSampleOnFirstStart } from './lib/sampleNet';
+import Tour, { startTour } from './components/Tour';
 import { ensureTypes, startCardTypes } from './lib/cardTypes';
 import Icon from './components/Icon';
 import PanelResizer from './components/PanelResizer';
@@ -165,7 +166,11 @@ export default function App() {
     migrateQuestions()
       .then(() => ensureTypes())
       .then(() => addSampleOnFirstStart())
-      .then((net) => net && useStore.getState().setQNet(net))
+      .then((net) => {
+        if (!net) return;
+        useStore.getState().setQNet(net);
+        if (!localStorage.getItem('rr.tourDone')) startTour(); // a first start: show the beginner's tour
+      })
       .catch((e) => console.error('card migration', e));
   }, []);
   const sync = useSync();
@@ -264,6 +269,7 @@ export default function App() {
         </div>
         <button
           className="mini light"
+          data-tour="sync"
           onClick={(e) =>
             showMenu(e, [
               ...(isWeb
@@ -286,6 +292,8 @@ export default function App() {
                     { divider: true, label: '' },
                   ]
                 : []),
+              { label: t('新手指引'), onClick: () => startTour() },
+              { divider: true, label: '' },
               { label: t('导出完整备份（含 PDF）'), onClick: async () => { setStatus(t('正在打包备份…')); downloadBlob(await exportBackup(true), `research-review-backup-${new Date().toISOString().slice(0, 10)}.json`); setStatus(''); } },
               { label: t('导出数据备份（不含 PDF）'), onClick: async () => downloadBlob(await exportBackup(false), `research-review-data-${new Date().toISOString().slice(0, 10)}.json`) },
               { label: t('从备份恢复…'), onClick: () => backupInput.current?.click() },
@@ -339,6 +347,7 @@ export default function App() {
       </div>
       {status && <div className="status-toast">{status}</div>}
       {showSync && <SyncSettings onClose={() => setShowSync(false)} />}
+      <Tour />
       <Dialog />
       <ContextMenu />
     </div>

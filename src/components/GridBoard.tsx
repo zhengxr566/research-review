@@ -1128,6 +1128,7 @@ export default function GridBoard({
   return (
     <div
       ref={wrapRef}
+      data-tour="board"
       className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '') + (sizeKey ? ' sizing' : '')}
       onPointerMove={placing ? (e) => setGhost(isUi(e.target) ? null : toWorld(e.clientX, e.clientY)) : undefined}
       onPointerLeave={placing ? () => setGhost(null) : undefined}
@@ -1214,7 +1215,7 @@ export default function GridBoard({
         {marquee && <div className="gb-marquee" style={{ left: Math.min(marquee.a.x, marquee.b.x), top: Math.min(marquee.a.y, marquee.b.y), width: Math.abs(marquee.a.x - marquee.b.x), height: Math.abs(marquee.a.y - marquee.b.y) }} />}
       </div>
 
-      <div className="gb-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <div className="gb-tools" data-tour="board-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         {types.map((ty) => (
           <button key={ty.id} className={'k-' + ty.id + (placing === ty.id ? ' on' : '')} style={{ ['--tc' as string]: ty.color }} title={t('点这里，再点白板上的位置放下「{k}」卡片（Esc 取消）；也可以双击空白处', { k: ty.name })} onClick={() => (setPlacing(placing === ty.id ? null : ty.id), setGhost(null), setBoxMode(false), setPickMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
             <i />＋<span className="gb-tname"> {ty.name}</span>
@@ -1231,7 +1232,7 @@ export default function GridBoard({
         <button className={'mini' + (exportSel ? ' on' : '')} title={t('导出图片：框选一块区域，保存为白底高清 PNG')} onClick={() => (setExportSel(!exportSel), setPlacing(null), setBoxMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
           <Icon name="download" size={14} />
         </button>
-        <button className="mini" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>
+        <button className="mini" data-tour="board-help" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>
       </div>
       {exportSel && <div className="gb-export-layer" onPointerDown={exportDown} onDoubleClick={(e) => e.stopPropagation()} />}
       {exportSel && (

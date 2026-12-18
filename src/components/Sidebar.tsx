@@ -246,7 +246,7 @@ export default function Sidebar() {
       </div>
 
       <div className="side-section">
-        <div className="side-title fold" onClick={() => toggleNet('__section')} title={t('卡片网络')}>
+        <div className="side-title fold" data-tour="nets" onClick={() => toggleNet('__section')} title={t('卡片网络')}>
           <span className="fold-l">
             <Icon name={netOpen.__section ? 'chevronRight' : 'chevronDown'} size={12} />
             {t('卡片')}
