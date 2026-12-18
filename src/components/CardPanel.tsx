@@ -4,6 +4,7 @@ import { useCardTypes } from '../lib/cardTypes';
 import { addRow, cleanUrl, safeUrl, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
 import { confirmDialog } from '../store';
 import Icon from './Icon';
+import { PaperBibFields } from './PaperDetails';
 import { t } from '../i18n';
 
 /** the card's web address: typed freely, cleaned up when leaving the field, opened in the browser */
@@ -113,6 +114,13 @@ export default function CardPanel({
                 {p?.hasFile && <button className="primary" onClick={() => onOpenPdf(p.id)}>{t('阅读 PDF')}</button>}
                 <button onClick={() => updateCard(c.id, { paperId: undefined })}>{t('解除关联')}</button>
               </div>
+              {p && (
+                // the same record as the library's details: a change here shows there, and the other way round
+                <div className="cp-bib">
+                  <div className="muted small">{t('以下信息与文献库共用，在这里或文献详情里修改都一样。')}</div>
+                  <PaperBibFields paper={p} />
+                </div>
+              )}
             </div>
           ) : (
             <>
@@ -160,10 +168,12 @@ export default function CardPanel({
         <Field key={'n' + c.id} value={c.note} rows={c.asText && c.kind !== 'topic' ? 8 : 4} placeholder={t('对这张卡片的理解、疑问…')} onSave={(v) => updateCard(c.id, { note: v })} />
       </label>
 
-      <div className="field">
-        <span>{t('网址')}</span>
-        <UrlField key={'u' + c.id} card={c} />
-      </div>
+      {!(c.kind === 'source' && p) && (
+        <div className="field">
+          <span>{t('网址')}</span>
+          <UrlField key={'u' + c.id} card={c} />
+        </div>
+      )}
 
       <div className="field">
         <span>{t('连线')}</span>

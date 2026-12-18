@@ -264,6 +264,12 @@ export default function GridBoard({
     return { under, hidden, folded: new Set(folded) };
   }, [placed, links, cards]);
 
+  /** the address a card links to: its own, or for a paper's source card the paper's web address or DOI */
+  const cardUrl = (c: Card): string | undefined => {
+    const p = c.kind === 'source' && c.paperId ? paperMap.get(c.paperId) : undefined;
+    if (p) return safeUrl(p.url) ?? (p.doi ? 'https://doi.org/' + p.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '') : undefined) ?? safeUrl(c.url);
+    return safeUrl(c.url);
+  };
   const boxes = useMemo(() => {
     const out = new Map<string, Box>();
     for (const b of placed ?? []) {
@@ -280,7 +286,7 @@ export default function GridBoard({
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
       const nl = only ? 0 : card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
-      const urlH = !only && safeUrl(card.url) ? URL_H : 0;
+      const urlH = !only && cardUrl(card) ? URL_H : 0;
       const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + urlH + 8;
       const head = card.noTitle && !only ? HEAD_NONE : HEAD;
       const titleH = only ? noteLines(card.title || ' ', (sz.w ?? cardW(card.kind)) * 0.75, 4) * 24 + 36 : 0; // ~16px text: 3/4 of the 12px estimate per line
@@ -291,7 +297,7 @@ export default function GridBoard({
       out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, head });
     }
     return out;
-  }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch, paperMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
     if (!rowId || isText(b.card)) return null;
@@ -1117,11 +1123,11 @@ export default function GridBoard({
             ＋
           </div>
         )}
-        {safeUrl(c.url) && !isTitleOnly(c) && (
-          // the card's web address, under its entries and note
-          <a className="gb-urlline" href={safeUrl(c.url)} target="_blank" rel="noreferrer" title={c.url} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        {cardUrl(c) && !isTitleOnly(c) && (
+          // the card's web address, under its entries and note (a source card: its paper's)
+          <a className="gb-urlline" href={cardUrl(c)} target="_blank" rel="noreferrer" title={cardUrl(c)} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
             <Icon name="external" size={11} />
-            <span>{shortUrl(c.url!)}</span>
+            <span>{shortUrl(cardUrl(c)!)}</span>
           </a>
         )}
         {(['t', 'r', 'b', 'l'] as const).map((side) => (

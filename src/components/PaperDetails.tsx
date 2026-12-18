@@ -117,6 +117,62 @@ export function TagEditor({ tags, onChange, placeholder = t('添加标签，回�
   );
 }
 
+/**
+ * A paper's bibliographic fields (type, title, authors, year, venue, DOI, web addresses), saved to the paper
+ * itself: shown in the library's details and on the paper's source card, which share the same record.
+ */
+export function PaperBibFields({ paper }: { paper: Paper }) {
+  const setStatus = useStore((s) => s.setStatus);
+  const save = (changes: Partial<Paper>) => updatePaper(paper.id, changes);
+  const fetchDoi = async () => {
+    setStatus(paper.doi ? t('正在通过 DOI 获取元数据…') : t('正在联网查找文献信息…'));
+    try {
+      const cr = await resolveMetadata(paper);
+      if (cr) await save(cr);
+      setStatus(cr ? t('已更新元数据') : paper.doi ? t('未找到该 DOI') : t('没有在 CrossRef 找到匹配的文献'));
+    } catch {
+      setStatus(t('网络错误，无法获取'));
+    }
+    setTimeout(() => setStatus(''), 3000);
+  };
+  return (
+    <>
+      <label className="field">
+        <span>{t('类型')}</span>
+        <select value={paperType(paper)} onChange={(e) => save({ type: e.target.value })}>
+          {PAPER_TYPES.map((k) => <option key={k} value={k}>{typeLabel(k)}</option>)}
+        </select>
+      </label>
+      <Field label={t('标题')} value={paper.title} onSave={(v) => save({ title: v })} multiline />
+      <Field
+        label={t('作者（; 分隔）')}
+        value={paper.authors.join('; ')}
+        onSave={(v) => save({ authors: v.split(';').map((s) => s.trim()).filter(Boolean) })}
+      />
+      <div className="grid2">
+        <Field label={t('年份')} value={paper.year?.toString() ?? ''} onSave={(v) => save({ year: parseInt(v) || undefined })} />
+        <Field label={t('引用键')} value={paper.citeKey} onSave={(v) => v && save({ citeKey: v.replace(/\s/g, '') })} />
+      </div>
+      <Field label={venueLabel(paperType(paper))} value={paper.journal ?? ''} onSave={(v) => save({ journal: v })} />
+      {['article', 'inproceedings', 'misc'].includes(paperType(paper)) ? (
+        <div className="grid3">
+          <Field label={t('卷')} value={paper.volume ?? ''} onSave={(v) => save({ volume: v })} />
+          <Field label={t('期')} value={paper.issue ?? ''} onSave={(v) => save({ issue: v })} />
+          <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
+        </div>
+      ) : paperType(paper) === 'incollection' ? (
+        <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
+      ) : null}
+      <div className="doi-row">
+        <Field label="DOI" value={paper.doi ?? ''} onSave={(v) => save({ doi: normalizeDoi(v) })} />
+        <button onClick={fetchDoi} title={t('根据 DOI（没有时按标题）从 CrossRef 更新年份、期刊等信息')}><Icon name="refresh" size={13} /> {t('获取')}</button>
+        <button className="icon-only" disabled={!paper.doi?.trim()} onClick={() => openLink(doiUrl(paper.doi!))} title={t('在浏览器中打开 DOI 链接')}><Icon name="external" size={14} /></button>
+      </div>
+      <UrlList paper={paper} save={save} />
+    </>
+  );
+}
+
 export default function PaperDetails({ paper, multi = 0, inReader = false, onHide }: { paper?: Paper; multi?: number; inReader?: boolean; onHide?: () => void }) {
   const openPaper = useStore((s) => s.openPaper);
   const setStatus = useStore((s) => s.setStatus);
@@ -137,17 +193,6 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
     );
 
   const save = (changes: Partial<Paper>) => updatePaper(paper.id, changes);
-  const fetchDoi = async () => {
-    setStatus(paper.doi ? t('正在通过 DOI 获取元数据…') : t('正在联网查找文献信息…'));
-    try {
-      const cr = await resolveMetadata(paper);
-      if (cr) await save(cr);
-      setStatus(cr ? t('已更新元数据') : paper.doi ? t('未找到该 DOI') : t('没有在 CrossRef 找到匹配的文献'));
-    } catch {
-      setStatus(t('网络错误，无法获取'));
-    }
-    setTimeout(() => setStatus(''), 3000);
-  };
   const topicNames = [...new Set(topicItems.map((i) => topics.find((t) => t.id === i.topicId)?.name).filter(Boolean))];
 
   return (
@@ -175,38 +220,7 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
               <input ref={attachInput} type="file" accept=".pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) attachPdf(paper.id, f); e.target.value = ''; }} />
             </div>
           )}
-          <label className="field">
-            <span>{t('类型')}</span>
-            <select value={paperType(paper)} onChange={(e) => save({ type: e.target.value })}>
-              {PAPER_TYPES.map((k) => <option key={k} value={k}>{typeLabel(k)}</option>)}
-            </select>
-          </label>
-          <Field label={t('标题')} value={paper.title} onSave={(v) => save({ title: v })} multiline />
-          <Field
-            label={t('作者（; 分隔）')}
-            value={paper.authors.join('; ')}
-            onSave={(v) => save({ authors: v.split(';').map((s) => s.trim()).filter(Boolean) })}
-          />
-          <div className="grid2">
-            <Field label={t('年份')} value={paper.year?.toString() ?? ''} onSave={(v) => save({ year: parseInt(v) || undefined })} />
-            <Field label={t('引用键')} value={paper.citeKey} onSave={(v) => v && save({ citeKey: v.replace(/\s/g, '') })} />
-          </div>
-          <Field label={venueLabel(paperType(paper))} value={paper.journal ?? ''} onSave={(v) => save({ journal: v })} />
-          {['article', 'inproceedings', 'misc'].includes(paperType(paper)) ? (
-            <div className="grid3">
-              <Field label={t('卷')} value={paper.volume ?? ''} onSave={(v) => save({ volume: v })} />
-              <Field label={t('期')} value={paper.issue ?? ''} onSave={(v) => save({ issue: v })} />
-              <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
-            </div>
-          ) : paperType(paper) === 'incollection' ? (
-            <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
-          ) : null}
-          <div className="doi-row">
-            <Field label="DOI" value={paper.doi ?? ''} onSave={(v) => save({ doi: normalizeDoi(v) })} />
-            <button onClick={fetchDoi} title={t('根据 DOI（没有时按标题）从 CrossRef 更新年份、期刊等信息')}><Icon name="refresh" size={13} /> {t('获取')}</button>
-            <button className="icon-only" disabled={!paper.doi?.trim()} onClick={() => openLink(doiUrl(paper.doi!))} title={t('在浏览器中打开 DOI 链接')}><Icon name="external" size={14} /></button>
-          </div>
-          <UrlList paper={paper} save={save} />
+          <PaperBibFields paper={paper} />
           <Field label={t('摘要')} value={paper.abstract ?? ''} onSave={(v) => save({ abstract: v })} multiline />
           <label className="field">
             <span>{t('标签')}</span>
