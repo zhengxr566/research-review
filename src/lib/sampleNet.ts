@@ -74,9 +74,8 @@ export async function createSampleNet() {
   await linkCards(k2.id, t3.id);
   const memo = await linkCards(n1.id, t1.id, { label: 'メモ' });
   const rel = await linkCards(k2.id, k3.id, { fromRow: k2.rows[1], label: '関連' });
-  await linkCards(s4.id, k4.id);
-  await linkCards(s5.id, k4.id);
-  await linkCards(k4.id, t3.id);
+  await linkCards(k4.id, s4.id, { label: '参照' }); // folding a card hides the cards it points to
+  await linkCards(k4.id, s5.id);
   if (memo) await updateLink(memo, { color: 'gray', dash: 'dashed' });
   if (rel) await updateLink(rel, { color: 'black', dash: 'dashed', arrow: 'both' });
 
@@ -85,7 +84,7 @@ export async function createSampleNet() {
   for (const c of [k1, k2, k3, k4]) await look(c.id, { w: 280 });
   for (const c of [t1, t2, t3]) await look(c.id, { w: 280 });
 
-  // the citations under 「関連研究」 are folded away (+2)
+  // the citations 「関連研究」 points to 「関連研究」 are folded away (+2)
   await look(k4.id, { collapsed: true });
   return net;
 }

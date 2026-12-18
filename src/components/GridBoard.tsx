@@ -241,8 +241,8 @@ export default function GridBoard({
     for (const l of links) {
       const f = cards.get(l.from), to = cards.get(l.to);
       if (!f || !to || !onBoard.has(f.id) || !onBoard.has(to.id)) continue;
-      const [parent, child] = isList(f.kind) && isList(to.kind) ? [f.id, to.id] : [to.id, f.id];
-      kids.set(parent, [...(kids.get(parent) ?? []), child]);
+      // a branch is what a card points to: folding a card hides the cards its lines lead to (and what they lead to)
+      kids.set(f.id, [...(kids.get(f.id) ?? []), to.id]);
     }
     const under = (id: string) => {
       const seen = new Set<string>();
