@@ -280,6 +280,12 @@ th .dot.unread { background: var(--faint); }
 .outline { width: 250px; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); padding: 8px; }
 .outline-item { padding: 5px 8px; cursor: pointer; font-size: 12.5px; border-radius: 6px; color: var(--text-2); }
 .outline-item:hover { background: var(--hover); color: var(--text); }
+.outline-item { display: flex; align-items: baseline; gap: 6px; }
+.outline-item.here { background: var(--accent-soft, var(--hover)); color: var(--text); font-weight: 600; }
+.toc-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toc-page { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc-input { flex: 1; min-width: 0; font: inherit; padding: 2px 4px; }
+.toc-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 4px; border-top: 1px dashed var(--border); margin-top: 6px; }
 .ann-panel { width: 310px; border-left: 1px solid var(--border); background: var(--surface); overflow-y: auto; }
 .ann-head { font-weight: 600; padding: 14px 16px 10px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .ann-card { margin: 0 12px 8px; padding: 9px 11px 9px 13px; border-radius: var(--radius); cursor: pointer; background: var(--subtle); border-left: 3px solid; transition: background 0.1s; }

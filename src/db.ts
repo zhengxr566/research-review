@@ -12,6 +12,7 @@ export interface Paper {
   doi?: string;
   url?: string; // first web address (also used in citations)
   urls?: string[]; // further web addresses
+  outline?: OutlineEntry[]; // the reader's table of contents as edited by the user (replaces the PDF's own)
   abstract?: string;
   keywords: string[];
   tags: string[];
@@ -32,6 +33,13 @@ export interface Paper {
 export interface PaperFile {
   paperId: string;
   data: Blob;
+}
+
+/** One line of a paper's table of contents: its title, the page it opens, its depth (0 = top) */
+export interface OutlineEntry {
+  title: string;
+  page: number;
+  level: number;
 }
 
 /** Paper collections (folders in "My Library") */

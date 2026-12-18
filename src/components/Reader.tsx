@@ -1,14 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { db, type Annotation, type NRect, type OcrPage } from '../db';
+import { db, type Annotation, type NRect, type OcrPage, type OutlineEntry } from '../db';
 import { cancelOcr, clearOcr, looksScanned, needsSpace, runOcr, type OcrProgress } from '../lib/ocr';
 import { addAnnotation, addExcerptToTopic, deleteAnnotation, PALETTE, updatePaper } from '../lib/actions';
 import { loadPdf, pdfjs } from '../lib/pdf';
 import { readPdf } from '../lib/storage';
 import PanelResizer from './PanelResizer';
 import ReaderNav from './ReaderNav';
-import { askForm, useStore } from '../store';
+import { askForm, useMenu, useStore } from '../store';
 
 async function askNote(title: string, value = '') {
   const r = await askForm(title, [{ key: 'v', label: '', value, type: 'textarea' }]);
@@ -258,7 +258,10 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const setLeft = (v: typeof left) => (localStorage.setItem('rr.readerLeft', v ?? ''), setLeftState(v));
   const setRight = (v: typeof right) => (localStorage.setItem('rr.readerRight', v ?? ''), setRightState(v));
   const [placingNote, setPlacingNote] = useState(false);
-  const [outline, setOutline] = useState<{ title: string; dest: unknown; items: unknown[] }[]>([]);
+  // the PDF's own outline, flattened with its pages; once edited, the paper's own copy is shown instead
+  const [pdfOutline, setPdfOutline] = useState<OutlineEntry[]>([]);
+  const [tocEdit, setTocEdit] = useState<{ i: number; text: string } | null>(null);
+  const showMenu = useMenu((s) => s.show);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // load document
@@ -276,7 +279,25 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         }
         setSizes(s);
         setDoc(d);
-        setOutline(((await d.getOutline()) ?? []) as never);
+        const doc0 = d;
+        const flat: OutlineEntry[] = [];
+        type Node = { title: string; dest: unknown; items?: Node[] };
+        const walk = async (items: Node[], level: number) => {
+          for (const it of items) {
+            let page = 0;
+            try {
+              let dest = it.dest as unknown[] | string | null;
+              if (typeof dest === 'string') dest = await doc0.getDestination(dest);
+              if (Array.isArray(dest)) page = (await doc0.getPageIndex(dest[0] as never)) + 1;
+            } catch {
+              /* an entry that points nowhere keeps page 0 */
+            }
+            flat.push({ title: it.title, page, level });
+            await walk(it.items ?? [], level + 1);
+          }
+        };
+        await walk(((await d.getOutline()) ?? []) as Node[], 0);
+        setPdfOutline(flat);
         looksScanned(d).then(setScanned, () => {});
         updatePaper(paperId, { lastOpenedAt: Date.now() });
       } catch (e) {
@@ -346,6 +367,40 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       if (el) el.scrollTop = ratio * el.scrollHeight;
     });
   };
+  // Ctrl+wheel (and a trackpad pinch) anywhere in the reader zooms the PDF pages only, never the
+  // whole window; the spot under the pointer stays put
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scaleNow = useRef(scale);
+  scaleNow.current = scale;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let pending = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const el = scrollRef.current;
+      if (!el) return;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      const ns = Math.min(4, Math.max(0.4, Math.round(scaleNow.current * Math.exp(-dy * 0.0015) * 100) / 100));
+      if (ns === scaleNow.current) return;
+      const r = el.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      const ox = inside ? e.clientX - r.left : el.clientWidth / 2;
+      const oy = inside ? e.clientY - r.top : el.clientHeight / 2;
+      const fx = (el.scrollLeft + ox) / Math.max(1, el.scrollWidth);
+      const fy = (el.scrollTop + oy) / Math.max(1, el.scrollHeight);
+      scaleNow.current = ns;
+      setScale(ns);
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => {
+        el.scrollLeft = fx * el.scrollWidth - ox;
+        el.scrollTop = fy * el.scrollHeight - oy;
+      });
+    };
+    root.addEventListener('wheel', onWheel, { passive: false });
+    return () => root.removeEventListener('wheel', onWheel);
+  }, []);
   const fitWidth = () => {
     const el = scrollRef.current;
     if (el && sizes[0]) zoom((el.clientWidth - 48) / sizes[0].w);
@@ -433,11 +488,13 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   useEffect(() => {
     if (!active) return;
     const h = (e: KeyboardEvent) => {
+      // Ctrl +/−/0 zoom the PDF, even while typing in a side field (never the whole window)
+      if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+' || e.key === ';')) return (e.preventDefault(), zoom(scale + 0.1));
+      if ((e.ctrlKey || e.metaKey) && e.key === '-') return (e.preventDefault(), zoom(scale - 0.1));
+      if ((e.ctrlKey || e.metaKey) && e.key === '0') return (e.preventDefault(), fitWidth());
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'Escape') (setSel(null), setShowTopicPanel(false), setActiveAnn(null), setPlacingNote(false));
-      if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) (e.preventDefault(), zoom(scale + 0.1));
-      if ((e.ctrlKey || e.metaKey) && e.key === '-') (e.preventDefault(), zoom(scale - 0.1));
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -445,29 +502,122 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
 
   const sortedAnns = [...annotations].sort((a, b) => a.page - b.page || (a.rects[0]?.y ?? 0) - (b.rects[0]?.y ?? 0));
 
-  const renderOutline = (items: { title: string; dest: unknown; items: unknown[] }[], depth = 0): JSX.Element[] =>
-    items.map((it, i) => (
-      <div key={depth + '-' + i}>
+  // ---- table of contents: the PDF's own until edited, then the paper's copy (synced with the library) ----
+  // edits come quickly (add, Tab, Enter): each works on the latest list kept here, not on the one the
+  // database last handed back, so a save in flight is never overwritten by the next edit
+  const tocDb: OutlineEntry[] = paper?.outline ?? pdfOutline;
+  const tocRef = useRef<OutlineEntry[]>(tocDb);
+  const tocSeen = useRef(tocDb);
+  const tocPending = useRef(0);
+  const [, tocBump] = useState(0);
+  if (tocDb !== tocSeen.current && !tocPending.current) (tocSeen.current = tocDb), (tocRef.current = tocDb);
+  const toc = tocRef.current;
+  const saveToc = (list: OutlineEntry[]) => {
+    tocRef.current = list;
+    tocPending.current++;
+    tocBump((x) => x + 1);
+    updatePaper(paperId, { outline: list }).finally(() => tocPending.current--);
+  };
+  /** the entry for the page being read: the last one starting on or before it */
+  const tocHere = toc.reduce((best, e, i) => (e.page && e.page <= page ? i : best), -1);
+  /** a new entry goes after the last one on or before its page, at that entry's depth */
+  const addTocEntry = (title: string, p: number, edit = false) => {
+    const list = [...tocRef.current];
+    let at = list.length;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].page <= p) { at = i + 1; break; } else at = i;
+    list.splice(at, 0, { title, page: p, level: list[at - 1]?.level ?? 0 });
+    saveToc(list);
+    if (edit) setTocEdit({ i: at, text: title });
+  };
+  const changeToc = (i: number, ch: Partial<OutlineEntry> | null) => {
+    const list = tocRef.current.map((e) => ({ ...e }));
+    if (ch) Object.assign(list[i], ch);
+    else list.splice(i, 1);
+    saveToc(list);
+  };
+  const moveToc = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= tocRef.current.length) return;
+    const list = [...tocRef.current];
+    [list[i], list[j]] = [list[j], list[i]];
+    saveToc(list);
+  };
+  const indentToc = (i: number, d: -1 | 1) => {
+    const max = i ? tocRef.current[i - 1].level + 1 : 0;
+    changeToc(i, { level: Math.max(0, Math.min(max, tocRef.current[i].level + d)) });
+  };
+  const finishTocEdit = (keep: boolean) => {
+    if (!tocEdit) return;
+    const { i, text } = tocEdit;
+    setTocEdit(null);
+    if (!tocRef.current[i]) return;
+    if (!text.trim()) return tocRef.current[i].title ? undefined : changeToc(i, null); // a new entry left empty goes away
+    if (keep && text.trim() !== tocRef.current[i].title) changeToc(i, { title: text.trim() });
+    else if (!keep && !tocRef.current[i].title) changeToc(i, null);
+  };
+  const tocMenu = (e: React.MouseEvent, i: number) =>
+    showMenu(e, [
+      { label: t('重命名'), onClick: () => setTocEdit({ i, text: tocRef.current[i].title }) },
+      { label: t('设为当前页（第 {p} 页）', { p: page }), onClick: () => changeToc(i, { page }) },
+      { label: t('降一级（Tab）'), onClick: () => indentToc(i, 1), disabled: !i || tocRef.current[i].level > tocRef.current[i - 1].level },
+      { label: t('升一级（Shift+Tab）'), onClick: () => indentToc(i, -1), disabled: !tocRef.current[i].level },
+      { label: t('上移'), onClick: () => moveToc(i, -1), disabled: !i },
+      { label: t('下移'), onClick: () => moveToc(i, 1), disabled: i === tocRef.current.length - 1 },
+      { label: t('在第 {p} 页添加目录项', { p: page }), onClick: () => addTocEntry('', page, true) },
+      { divider: true, label: '' },
+      { label: t('删除'), danger: true, onClick: () => changeToc(i, null) },
+    ]);
+  const renderToc = () => (
+    <div className="outline">
+      {toc.map((e, i) => (
         <div
-          className="outline-item"
-          style={{ paddingLeft: 8 + depth * 12 }}
-          onClick={async () => {
-            if (!doc) return;
-            let dest = it.dest as unknown[] | string | null;
-            if (typeof dest === 'string') dest = await doc.getDestination(dest);
-            if (!Array.isArray(dest)) return;
-            const idx = await doc.getPageIndex(dest[0] as never);
-            scrollToPage(idx + 1);
-          }}
+          key={i}
+          className={'outline-item' + (i === tocHere ? ' here' : '')}
+          style={{ paddingLeft: 8 + e.level * 14 }}
+          title={t('点击跳转，双击改名，右键编辑')}
+          onClick={() => e.page && scrollToPage(e.page)}
+          onDoubleClick={() => setTocEdit({ i, text: e.title })}
+          onContextMenu={(ev) => tocMenu(ev, i)}
         >
-          {it.title}
+          {tocEdit?.i === i ? (
+            <input
+              className="toc-input"
+              autoFocus
+              value={tocEdit.text}
+              placeholder={t('目录项名称')}
+              onClick={(ev) => ev.stopPropagation()}
+              onChange={(ev) => setTocEdit({ i, text: ev.target.value })}
+              onBlur={() => finishTocEdit(true)}
+              onKeyDown={(ev) => {
+                if (ev.key === 'Enter') finishTocEdit(true);
+                else if (ev.key === 'Escape') finishTocEdit(false);
+                else if (ev.key === 'Tab') (ev.preventDefault(), indentToc(i, ev.shiftKey ? -1 : 1));
+              }}
+            />
+          ) : (
+            <span className="toc-title">{e.title}</span>
+          )}
+          {e.page > 0 && <span className="toc-page">{e.page}</span>}
         </div>
-        {renderOutline((it.items ?? []) as never, depth + 1)}
+      ))}
+      {!toc.length && <div className="muted small pad">{t('此 PDF 没有目录。可以自己加：翻到那一页点下面的按钮，或选中标题文字后点「设为目录」。')}</div>}
+      <div className="toc-foot">
+        <button className="small" onClick={() => addTocEntry('', page, true)}><Icon name="plus" size={13} /> {t('在第 {p} 页添加', { p: page })}</button>
+        {paper?.outline && (
+          <button
+            className="small"
+            onClick={() => updatePaper(paperId, { outline: undefined })}
+            title={pdfOutline.length ? t('丢掉修改，换回 PDF 自带的目录') : t('删除自己做的目录')}
+          >
+            {pdfOutline.length ? t('恢复 PDF 原目录') : t('清空目录')}
+          </button>
+        )}
       </div>
-    ));
+    </div>
+  );
 
   return (
-    <div className="reader" style={{ display: active ? 'flex' : 'none' }}>
+    <div className="reader" ref={rootRef} style={{ display: active ? 'flex' : 'none' }}>
       {ocrMenu && (
         <>
           <div className="ocr-shade" onMouseDown={() => setOcrMenu(null)} />
@@ -548,7 +698,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
               {left === 'library' ? (
                 <ReaderNav currentId={paperId} />
               ) : (
-                <div className="outline">{outline.length ? renderOutline(outline) : <div className="muted small pad">{t('此 PDF 没有目录')}</div>}</div>
+                renderToc()
               )}
             </aside>
           )}
@@ -601,6 +751,17 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   }}
                 >
                   <Icon name="network" size={14} /> {t('加入卡片')}
+                </button>
+                <button
+                  title={t('把选中的文字作为一个目录项，指向这一页')}
+                  onClick={() => {
+                    addTocEntry(sel.text.replace(/\s+/g, ' ').trim().slice(0, 120), sel.page);
+                    setLeft('outline');
+                    setSel(null);
+                    window.getSelection()?.removeAllRanges();
+                  }}
+                >
+                  {t('设为目录')}
                 </button>
                 <button onClick={() => (navigator.clipboard.writeText(sel.text), setSel(null))}>{t('复制')}</button>
               </div>
