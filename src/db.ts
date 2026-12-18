@@ -232,6 +232,15 @@ export interface QuestionNet {
   name: string;
   order: number;
   createdAt: number;
+  folderId?: string | null; // the folder it is filed in (none = top level)
+}
+
+/** Folders that hold card networks, nested like the topic-library folders */
+export interface NetFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  order: number;
 }
 
 export type QuestionRole = 'raises' | 'supports' | 'refutes' | 'method' | 'background' | 'related';
@@ -302,6 +311,7 @@ class RRDatabase extends Dexie {
   cardLinks!: Table<CardLink, string>;
   cardTypes!: Table<CardType, string>;
   ocrPages!: Table<OcrPage, string>;
+  netFolders!: Table<NetFolder, string>;
 
   constructor() {
     super('research-review');
@@ -322,6 +332,7 @@ class RRDatabase extends Dexie {
     this.version(6).stores({ cards: 'id, kind, paperId', cardLinks: 'id, from, to' });
     this.version(7).stores({ cardTypes: 'id' });
     this.version(8).stores({ ocrPages: 'id, paperId' });
+    this.version(9).stores({ netFolders: 'id, parentId' });
   }
 }
 
