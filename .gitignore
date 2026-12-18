@@ -4,3 +4,5 @@ release/
 .env*
 *.log
 .claude/
+public/pdfjs/
+public/tesseract/

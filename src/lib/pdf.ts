@@ -5,8 +5,11 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export { pdfjs };
 
+// character maps let pdf.js read the text of CJK (Japanese, Chinese, Korean) fonts, so it can be selected and searched
+const asset = (p: string) => new URL(import.meta.env.BASE_URL + p, location.href).href;
+
 export async function loadPdf(data: ArrayBuffer) {
-  return pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+  return pdfjs.getDocument({ data: new Uint8Array(data), cMapUrl: asset('pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: asset('pdfjs/standard_fonts/') }).promise;
 }
 
 export interface ExtractedInfo {

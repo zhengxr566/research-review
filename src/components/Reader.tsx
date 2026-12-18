@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { db, type Annotation, type NRect } from '../db';
+import { db, type Annotation, type NRect, type OcrPage } from '../db';
+import { cancelOcr, clearOcr, looksScanned, needsSpace, runOcr, type OcrProgress } from '../lib/ocr';
 import { addAnnotation, addExcerptToTopic, deleteAnnotation, PALETTE, updatePaper } from '../lib/actions';
 import { loadPdf, pdfjs } from '../lib/pdf';
 import { readPdf } from '../lib/storage';
@@ -21,6 +22,28 @@ import Icon from './Icon';
 import { t } from '../i18n';
 
 const HL_COLORS = PALETTE.slice(0, 5);
+
+/** Lay recognised (OCR) words over the page as invisible text, each word stretched to the width it has on the scan */
+let measureCtx: CanvasRenderingContext2D | null = null;
+function drawOcr(div: HTMLDivElement, ocr: OcrPage, pw: number, ph: number) {
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  for (const line of ocr.lines) {
+    const fs = Math.max(1, line.h * ph);
+    measureCtx!.font = fs + 'px sans-serif';
+    let prev = '';
+    for (const [x, w, text] of line.words) {
+      if (needsSpace(prev, text)) div.appendChild(document.createTextNode(' '));
+      const span = document.createElement('span');
+      span.className = 'ocr-word';
+      span.textContent = text;
+      const m = measureCtx!.measureText(text).width || 1;
+      span.style.cssText = `left:${x * pw}px;top:${line.y * ph}px;font-size:${fs}px;font-family:sans-serif;transform:scaleX(${(w * pw) / m})`;
+      div.appendChild(span);
+      prev = text;
+    }
+    div.appendChild(document.createElement('br'));
+  }
+}
 
 interface PageSize {
   w: number;
@@ -55,6 +78,7 @@ function PdfPage({
   flashId,
   placingNote,
   onPlaceNote,
+  ocr,
 }: {
   doc: PDFDocumentProxy;
   num: number;
@@ -64,6 +88,7 @@ function PdfPage({
   flashId?: string;
   placingNote: boolean;
   onPlaceNote: (page: number, x: number, y: number) => void;
+  ocr?: OcrPage;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -109,8 +134,11 @@ function PdfPage({
       if (cancelled) return;
       const tdiv = textRef.current!;
       tdiv.innerHTML = '';
-      textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: tdiv, viewport });
-      await textLayer.render();
+      if (ocr) drawOcr(tdiv, ocr, viewport.width, viewport.height); // a scanned page: use the recognised text
+      else {
+        textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: tdiv, viewport });
+        await textLayer.render();
+      }
       const end = document.createElement('div');
       end.className = 'endOfContent';
       tdiv.appendChild(end);
@@ -120,7 +148,7 @@ function PdfPage({
       renderTask?.cancel();
       textLayer?.cancel();
     };
-  }, [visible, scale, doc, num, dpr, size.w, size.h]);
+  }, [visible, scale, doc, num, dpr, size.w, size.h, ocr]);
 
   const w = Math.round(size.w * scale * dpr) / dpr;
   const h = Math.round(size.h * scale * dpr) / dpr;
@@ -185,8 +213,10 @@ function mergeRects(rects: NRect[]): NRect[] {
   return out;
 }
 
+const CJK_GAP = /([\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef])\s+(?=[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef])/g;
 function cleanText(s: string) {
-  return s.replace(/-\s*\n\s*/g, '').replace(/\s+/g, ' ').trim();
+  // join hyphenated line ends, fold whitespace, and drop the breaks between Japanese / Chinese characters
+  return s.replace(/-\s*\n\s*/g, '').replace(/\s+/g, ' ').replace(CJK_GAP, '$1').trim();
 }
 
 interface Sel {
@@ -202,6 +232,13 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const annotations = useLiveQuery(() => db.annotations.where('paperId').equals(paperId).toArray(), [paperId]) ?? [];
   const topicItems = useLiveQuery(() => db.topicItems.where('paperId').equals(paperId).toArray(), [paperId]) ?? [];
   const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
+  const ocrPages = useLiveQuery(() => db.ocrPages.where('paperId').equals(paperId).toArray(), [paperId]);
+  const ocrMap = new Map((ocrPages ?? []).map((o) => [o.page, o]));
+  const [scanned, setScanned] = useState(false);
+  const [ocrRun, setOcrRun] = useState<OcrProgress | null>(null);
+  const [ocrMenu, setOcrMenu] = useState<{ x: number; y: number } | null>(null);
+  const ocrStop = useRef(false);
+  const ocrBusy = useRef(false); // this reader is running a recognition
   const jump = useStore((s) => s.jump);
   const setStatus = useStore((s) => s.setStatus);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -240,6 +277,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         setSizes(s);
         setDoc(d);
         setOutline(((await d.getOutline()) ?? []) as never);
+        looksScanned(d).then(setScanned, () => {});
         updatePaper(paperId, { lastOpenedAt: Date.now() });
       } catch (e) {
         setError(t('PDF 加载失败：') + (e as Error).message);
@@ -251,6 +289,33 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   }, [paperId]);
 
   useEffect(() => localStorage.setItem('rr.scale', String(scale)), [scale]);
+
+  // text recognition (OCR) for scanned pages
+  const startOcr = async (pages: number[]) => {
+    setOcrMenu(null);
+    if (!doc || ocrRun || !pages.length) return;
+    ocrStop.current = false;
+    ocrBusy.current = true;
+    try {
+      const n = await runOcr(doc, paperId, pages, setOcrRun);
+      if (!ocrStop.current) setStatus(t('已识别 {n} 页文字，可以选中了', { n }));
+    } catch (e) {
+      if (!ocrStop.current) setStatus(t('文字识别失败：') + ((e as Error)?.message ?? String(e)));
+    } finally {
+      ocrBusy.current = false;
+      setOcrRun(null);
+      setTimeout(() => setStatus(''), 4000);
+    }
+  };
+  const stopOcr = () => {
+    ocrStop.current = true;
+    cancelOcr();
+    setOcrRun(null);
+  };
+  useEffect(() => () => {
+    if (ocrBusy.current) cancelOcr(); // closing the paper stops its recognition
+  }, [paperId]);
+  const notRecognised = sizes.map((_, i) => i + 1).filter((n) => !ocrMap.has(n));
 
   const scrollToPage = useCallback(
     (n: number, yFrac = 0) => {
@@ -403,6 +468,26 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
 
   return (
     <div className="reader" style={{ display: active ? 'flex' : 'none' }}>
+      {ocrMenu && (
+        <>
+          <div className="ocr-shade" onMouseDown={() => setOcrMenu(null)} />
+          <div className="ctx-menu" style={{ left: ocrMenu.x, top: ocrMenu.y }}>
+            <div className="ctx-item" onClick={() => startOcr([page])}>{t('识别本页（第 {p} 页）', { p: page })}</div>
+            <div className={'ctx-item' + (notRecognised.length ? '' : ' disabled')} onClick={() => notRecognised.length && startOcr(notRecognised)}>
+              {ocrMap.size ? t('识别其余 {n} 页', { n: notRecognised.length }) : t('识别全篇（{n} 页）', { n: notRecognised.length })}
+            </div>
+            {ocrMap.size > 0 && (
+              <>
+                <div className="ctx-div" />
+                <div className="ctx-item" onClick={() => startOcr(sizes.map((_, i) => i + 1))}>{t('全部重新识别')}</div>
+                <div className="ctx-item danger" onClick={() => (setOcrMenu(null), clearOcr(paperId))}>{t('删除识别结果（{n} 页）', { n: ocrMap.size })}</div>
+              </>
+            )}
+            <div className="ctx-div" />
+            <div className="ocr-note">{t('在本机识别日语和英语（横排），文件不会上传。第一次使用会下载约 10 MB 识别数据。每页需要几秒；老旧或模糊的扫描可能有错字。')}</div>
+          </div>
+        </>
+      )}
       <div className="reader-main">
         <div className="reader-toolbar">
           <button className={'icon-btn' + (left ? ' on' : '')} onClick={() => setLeft(left ? null : 'library')} title={left ? t('收起左栏') : t('展开左栏')}><Icon name="sidebarLeft" size={15} /></button>
@@ -423,7 +508,32 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           <span className="muted">/ {sizes.length}</span>
           <div className="sep" />
           <button className={placingNote ? 'on' : ''} onClick={() => setPlacingNote(!placingNote)} title={t('在页面上点击放置便签')}><Icon name="note" size={14} /> {t('便签')}</button>
-          <span className="muted small hint">{t('选中文字即可高亮、批注或加入主题库')}</span>
+          {ocrRun ? (
+            <span className="ocr-run">
+              <span className="ocr-bar"><i style={{ width: `${Math.round(((ocrRun.done + (ocrRun.stage === 'read' ? ocrRun.pct : 0)) / ocrRun.total) * 100)}%` }} /></span>
+              {ocrRun.stage === 'load'
+                ? t('准备识别（第一次需下载识别数据）…')
+                : ocrRun.total > 1
+                  ? t('正在识别第 {p} 页（{d}/{n}）', { p: ocrRun.page, d: ocrRun.done, n: ocrRun.total })
+                  : t('正在识别第 {p} 页…', { p: ocrRun.page })}
+              <button onClick={stopOcr}>{t('停止')}</button>
+            </span>
+          ) : (
+            <button
+              className={ocrMenu ? 'on' : ''}
+              title={t('扫描版 PDF 的字是图片，选不中：先在本机识别出文字（日语、英语，横排）')}
+              onClick={(e) => {
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setOcrMenu(ocrMenu ? null : { x: r.left, y: r.bottom + 4 });
+              }}
+              disabled={!doc}
+            >
+              <Icon name="search" size={14} /> {t('识别文字')}
+            </button>
+          )}
+          <span className="muted small hint">
+            {scanned && !ocrMap.has(page) && !ocrRun ? t('这篇 PDF 像是扫描件，文字选不中：可以先点「识别文字」') : t('选中文字即可高亮、批注或加入主题库')}
+          </span>
           <div className="spacer" />
           <button className={'icon-btn' + (right ? ' on' : '')} onClick={() => setRight(right ? null : 'annotations')} title={right ? t('收起右栏') : t('展开右栏')}><Icon name="sidebarRight" size={15} /></button>
         </div>
@@ -456,6 +566,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   annotations={annotations.filter((a) => a.page === i + 1)}
                   flashId={flashId}
                   placingNote={placingNote}
+                  ocr={ocrMap.get(i + 1)}
                   onPlaceNote={async (pg, x, y) => {
                     setPlacingNote(false);
                     const note = await askNote(t('便签内容'));

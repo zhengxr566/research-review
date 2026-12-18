@@ -83,7 +83,7 @@ export interface Profile {
 }
 
 function paperText(p: Paper) {
-  return [p.title, p.abstract ?? '', p.keywords.join(' '), p.tags.join(' '), (p.fullText ?? '').slice(0, 5000)].join('\n');
+  return [p.title, p.abstract ?? '', p.keywords.join(' '), p.tags.join(' '), (p.fullText || p.ocrText || '').slice(0, 5000)].join('\n');
 }
 
 export function buildProfile(papers: Paper[]): Profile {

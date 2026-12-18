@@ -134,7 +134,7 @@ export default function LibraryView() {
     if (q) {
       const terms = q.split(/\s+/);
       list = list.filter((p) => {
-        const hay = [p.title, p.authors.join(' '), p.journal, p.year, p.tags.join(' '), p.keywords.join(' '), p.abstract, p.doi, p.notes, fullText ? p.fullText : '']
+        const hay = [p.title, p.authors.join(' '), p.journal, p.year, p.tags.join(' '), p.keywords.join(' '), p.abstract, p.doi, p.notes, fullText ? (p.fullText ?? '') + ' ' + (p.ocrText ?? '') : '']
           .join(' ')
           .toLowerCase();
         return terms.every((t) => hay.includes(t));

@@ -23,6 +23,7 @@ export interface Paper {
   hasFile: boolean;
   fileName?: string;
   fullText?: string;
+  ocrText?: string; // text recognised (OCR) from scanned pages, searched with the full text
   notes?: string; // general paper notes
   type?: string; // article, book, ...
 }
@@ -129,6 +130,16 @@ export interface ResearchQuestion {
 export type CardKind = string;
 
 /** a user-defined card type: one column of a card network */
+/** Text recognised (OCR) on one page of a scanned PDF: lines of words, positions as fractions of the page */
+export interface OcrPage {
+  id: string; // <paperId>_p<page>
+  paperId: string;
+  page: number;
+  lines: { y: number; h: number; words: [x: number, w: number, text: string][] }[];
+  text: string;
+  at: number;
+}
+
 export interface CardType {
   id: string;
   name: string;
@@ -281,6 +292,7 @@ class RRDatabase extends Dexie {
   cards!: Table<Card, string>;
   cardLinks!: Table<CardLink, string>;
   cardTypes!: Table<CardType, string>;
+  ocrPages!: Table<OcrPage, string>;
 
   constructor() {
     super('research-review');
@@ -300,6 +312,7 @@ class RRDatabase extends Dexie {
     this.version(5).stores({ boardCards: 'id, netId', boardEdges: 'id, netId' });
     this.version(6).stores({ cards: 'id, kind, paperId', cardLinks: 'id, from, to' });
     this.version(7).stores({ cardTypes: 'id' });
+    this.version(8).stores({ ocrPages: 'id, paperId' });
   }
 }
 

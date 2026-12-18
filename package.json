@@ -73,5 +73,8 @@
     "portable": {
       "artifactName": "ResearchReview-Portable-${version}.${ext}"
     }
+  },
+  "dependencies": {
+    "tesseract.js": "^6.0.1"
   }
 }

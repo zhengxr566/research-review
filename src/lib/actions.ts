@@ -105,8 +105,9 @@ export async function updatePaper(id: string, changes: Partial<Paper>) {
 
 export async function deletePapers(ids: string[]) {
   await deletePdfs(ids);
-  await db.transaction('rw', [db.papers, db.annotations, db.topicItems, db.questionLinks], async () => {
+  await db.transaction('rw', [db.papers, db.annotations, db.topicItems, db.questionLinks, db.ocrPages], async () => {
     await db.papers.bulkDelete(ids);
+    await db.ocrPages.where('paperId').anyOf(ids).delete();
     await db.questionLinks.where('paperId').anyOf(ids).delete();
     await db.annotations.where('paperId').anyOf(ids).delete();
     await db.topicItems.where('paperId').anyOf(ids).delete();
