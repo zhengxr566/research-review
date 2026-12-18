@@ -18,6 +18,9 @@ const INFO = 36; // paper line on source cards
 const BULLET = 22;
 const NOTE_LINE = 18; // topic cards show their note under the list
 const NOTE_MAX = 8;
+const URL_H = 22; // the web address line at the bottom of a card
+/** a web address shortened for the card: host and path, without https:// and www. */
+const shortUrl = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
 /** colours an annotation frame can take (none = the default warm grey) */
 export const FRAME_COLORS: Record<string, string> = { yellow: '#c9971c', blue: '#2c5d8a', green: '#2e7566', red: '#a9473f', purple: '#574a8f', gray: '#7a756c' };
 const FRAME_NAMES: Record<string, string> = { yellow: '黄', blue: '蓝', green: '绿', red: '红', purple: '紫', gray: '灰' };
@@ -277,7 +280,8 @@ export default function GridBoard({
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
       const nl = only ? 0 : card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
-      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + 8;
+      const urlH = !only && safeUrl(card.url) ? URL_H : 0;
+      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + urlH + 8;
       const head = card.noTitle && !only ? HEAD_NONE : HEAD;
       const titleH = only ? noteLines(card.title || ' ', (sz.w ?? cardW(card.kind)) * 0.75, 4) * 24 + 36 : 0; // ~16px text: 3/4 of the 12px estimate per line
       const need = Math.ceil(Math.max(only ? Math.max(80, titleH) : card.noTitle ? 40 : minH(card.kind), only ? 0 : head + body) / GRID) * GRID;
@@ -1047,7 +1051,7 @@ export default function GridBoard({
           ) : (
             <span>{c.title || <i className="gb-ph">{kindLabel(c.kind)}</i>}</span>
           )}
-          {safeUrl(c.url) && !editTitle && (
+          {safeUrl(c.url) && !editTitle && isTitleOnly(c) && (
             <a className="gb-url" href={safeUrl(c.url)} target="_blank" rel="noreferrer" title={c.url} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
               <Icon name="external" size={12} />
             </a>
@@ -1112,6 +1116,13 @@ export default function GridBoard({
           >
             ＋
           </div>
+        )}
+        {safeUrl(c.url) && !isTitleOnly(c) && (
+          // the card's web address, under its entries and note
+          <a className="gb-urlline" href={safeUrl(c.url)} target="_blank" rel="noreferrer" title={c.url} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+            <Icon name="external" size={11} />
+            <span>{shortUrl(c.url!)}</span>
+          </a>
         )}
         {(['t', 'r', 'b', 'l'] as const).map((side) => (
           <span key={side} className={'gb-handle s-' + side} title={t('拖到另一张卡片或其中一条上连线；拖到空白处新建卡片')} onPointerDown={(e) => handleDown(e, c.id, undefined, side)} />
