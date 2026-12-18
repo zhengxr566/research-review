@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { db } from './db';
 import { downloadBlob, exportBackup, importBackup } from './lib/actions';
-import { isDesktop, isWeb, libraryFolder, onSaveError, syncNow, unsyncedCount } from './lib/storage';
+import { flush, isDesktop, isWeb, libraryFolder, onSaveError, syncNow, unsyncedCount } from './lib/storage';
 import { getGhConfig, useSync } from './lib/github';
 import SyncSettings from './components/SyncSettings';
 import { authorShort } from './lib/citation';
@@ -172,6 +172,33 @@ export default function App() {
   useEffect(() => {
     libraryFolder.info()?.then((i) => setLibDir(i.dir));
     onSaveError((msg) => setStatus(t('保存到文献库文件夹失败：') + msg));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Ctrl/⌘+S: finish the field being edited, save, and sync with GitHub now (instead of the browser's "save page")
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      const el = document.activeElement as HTMLElement | null;
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
+        el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); // fields save when they lose focus; the cursor stays where it is
+      }
+      setTimeout(async () => {
+        await flush();
+        if (!getGhConfig() || useSync.getState().state === 'off') {
+          setStatus(isDesktop ? t('已保存到文献库文件夹') : t('已保存在本机（没有设置 GitHub 同步）'));
+        } else {
+          setStatus(t('同步中…'));
+          await syncNow();
+          const st = useSync.getState();
+          setStatus(st.state === 'ok' ? t('已同步') : st.state === 'offline' ? t('离线：联网后会自动同步') : t('同步出错') + (st.msg ? '：' + st.msg.slice(0, 80) : ''));
+        }
+        setTimeout(() => setStatus(''), 2500);
+      }, 50);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
