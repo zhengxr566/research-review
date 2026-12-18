@@ -15,7 +15,7 @@ import {
   removePapersFromCollection,
   updatePaper,
 } from '../lib/actions';
-import { authorShort, toBibTeX, toRIS } from '../lib/citation';
+import { authorShort, paperType, PAPER_TYPES, toBibTeX, toRIS, typeLabel } from '../lib/citation';
 import { lookupDOI } from '../lib/crossref';
 import { askForm, confirmDialog, useMenu, useStore } from '../store';
 import PaperDetails from './PaperDetails';
@@ -23,7 +23,7 @@ import { DT_PAPERS } from './Sidebar';
 import Icon from './Icon';
 import { t } from '../i18n';
 
-type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt';
+type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt' | 'type';
 
 /** Table columns; widths and visibility can be changed by the user and are remembered */
 type ColKey = SortKey;
@@ -38,6 +38,7 @@ const COLS: Col[] = [
   { key: 'authors', label: () => t('作者'), cls: 'c-auth', width: 150, min: 60 },
   { key: 'title', label: () => t('标题'), cls: 'c-title', width: 0, min: 120 },
   { key: 'year', label: () => t('年份'), cls: 'c-year', width: 62, min: 44 },
+  { key: 'type', label: () => t('类型'), cls: 'c-type', width: 78, min: 44 },
   { key: 'journal', label: () => t('期刊'), cls: 'c-jour', width: 180, min: 60 },
   { key: 'volume', label: () => t('卷(期)'), cls: 'c-vol', width: 80, min: 44 },
   { key: 'doi', label: () => 'DOI', cls: 'c-doi', width: 190, min: 60 },
@@ -144,6 +145,7 @@ export default function LibraryView() {
       sort.key === 'authors' ? (p.authors[0] ?? '').toLowerCase()
       : sort.key === 'year' ? p.year ?? 0
       : sort.key === 'addedAt' ? p.addedAt
+      : sort.key === 'type' ? PAPER_TYPES.indexOf(paperType(p))
       : ((p[sort.key] as string) ?? '').toLowerCase();
     return [...list].sort((a, b) => (val(a) > val(b) ? sort.dir : val(a) < val(b) ? -sort.dir : 0));
   }, [papers, filter, query, fullText, sort]);
@@ -173,6 +175,7 @@ export default function LibraryView() {
   const addManual = async () => {
     const r = await askForm(t('手动添加文献'), [
       { key: 'doi', label: t('DOI（填写后自动获取其他信息）'), placeholder: '10.xxxx/xxxxx' },
+      { key: 'type', label: t('类型'), type: 'select', value: 'article', options: PAPER_TYPES.map((k) => ({ value: k, label: typeLabel(k) })) },
       { key: 'title', label: t('标题') },
       { key: 'authors', label: t('作者（用 ; 分隔，格式 姓, 名）'), placeholder: 'Smith, John; Wang, Li' },
       { key: 'year', label: t('年份') },
@@ -185,6 +188,7 @@ export default function LibraryView() {
       year: r.year ? parseInt(r.year) || undefined : undefined,
       journal: r.journal || undefined,
       doi: r.doi || undefined,
+      type: r.type && !(r.doi && r.type === 'article') ? r.type : undefined, // with a DOI and the default kind, CrossRef says what it is
       collectionIds: collectionId ? [collectionId] : [],
     };
     if (r.doi) {
@@ -309,6 +313,8 @@ export default function LibraryView() {
         return <td key={c.key} className="c-vol">{p.volume ?? ''}{p.issue ? `(${p.issue})` : ''}</td>;
       case 'doi':
         return <td key={c.key} className="c-doi" title={p.doi}>{p.doi ?? ''}</td>;
+      case 'type':
+        return <td key={c.key} className="c-type">{typeLabel(paperType(p))}</td>;
       default:
         return <td key={c.key} className="c-date">{new Date(p.addedAt).toLocaleDateString()}</td>;
     }

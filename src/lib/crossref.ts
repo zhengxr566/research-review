@@ -1,4 +1,5 @@
 import type { Paper } from '../db';
+import { crossrefType } from './citation';
 
 /** Look up metadata for a DOI from the public CrossRef API */
 export async function lookupDOI(doi: string): Promise<Partial<Paper> | null> {
@@ -24,6 +25,7 @@ export async function lookupDOI(doi: string): Promise<Partial<Paper> | null> {
     url: w.URL,
     abstract: w.abstract ? String(w.abstract).replace(/<[^>]+>/g, '').trim() : undefined,
     keywords: w.subject ?? [],
+    type: crossrefType(w.type),
   };
 }
 
@@ -69,5 +71,7 @@ export async function resolveMetadata(meta: Partial<Paper>): Promise<Partial<Pap
   if (!doi) return null;
   const cr = await lookupDOI(doi);
   if (!cr) return null;
-  return Object.fromEntries(Object.entries(cr).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))) as Partial<Paper>;
+  const out = Object.fromEntries(Object.entries(cr).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))) as Partial<Paper>;
+  if (meta.type) delete out.type; // a type chosen by hand (or imported) stays
+  return out;
 }

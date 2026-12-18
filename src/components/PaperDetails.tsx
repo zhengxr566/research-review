@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { db, type Paper } from '../db';
 import { attachPdf, updatePaper } from '../lib/actions';
-import { apaReference, inTextCitation, toBibTeX } from '../lib/citation';
+import { apaReference, inTextCitation, paperType, PAPER_TYPES, toBibTeX, typeLabel, venueLabel } from '../lib/citation';
 import { resolveMetadata } from '../lib/crossref';
 import { useStore } from '../store';
 import PanelResizer from './PanelResizer';
@@ -175,6 +175,12 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
               <input ref={attachInput} type="file" accept=".pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) attachPdf(paper.id, f); e.target.value = ''; }} />
             </div>
           )}
+          <label className="field">
+            <span>{t('类型')}</span>
+            <select value={paperType(paper)} onChange={(e) => save({ type: e.target.value })}>
+              {PAPER_TYPES.map((k) => <option key={k} value={k}>{typeLabel(k)}</option>)}
+            </select>
+          </label>
           <Field label={t('标题')} value={paper.title} onSave={(v) => save({ title: v })} multiline />
           <Field
             label={t('作者（; 分隔）')}
@@ -185,12 +191,16 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
             <Field label={t('年份')} value={paper.year?.toString() ?? ''} onSave={(v) => save({ year: parseInt(v) || undefined })} />
             <Field label={t('引用键')} value={paper.citeKey} onSave={(v) => v && save({ citeKey: v.replace(/\s/g, '') })} />
           </div>
-          <Field label={t('期刊 / 出版物')} value={paper.journal ?? ''} onSave={(v) => save({ journal: v })} />
-          <div className="grid3">
-            <Field label={t('卷')} value={paper.volume ?? ''} onSave={(v) => save({ volume: v })} />
-            <Field label={t('期')} value={paper.issue ?? ''} onSave={(v) => save({ issue: v })} />
+          <Field label={venueLabel(paperType(paper))} value={paper.journal ?? ''} onSave={(v) => save({ journal: v })} />
+          {['article', 'inproceedings', 'misc'].includes(paperType(paper)) ? (
+            <div className="grid3">
+              <Field label={t('卷')} value={paper.volume ?? ''} onSave={(v) => save({ volume: v })} />
+              <Field label={t('期')} value={paper.issue ?? ''} onSave={(v) => save({ issue: v })} />
+              <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
+            </div>
+          ) : paperType(paper) === 'incollection' ? (
             <Field label={t('页码')} value={paper.pages ?? ''} onSave={(v) => save({ pages: v })} />
-          </div>
+          ) : null}
           <div className="doi-row">
             <Field label="DOI" value={paper.doi ?? ''} onSave={(v) => save({ doi: v.trim() })} />
             <button onClick={fetchDoi} title={t('根据 DOI（没有时按标题）从 CrossRef 更新年份、期刊等信息')}><Icon name="refresh" size={13} /> {t('获取')}</button>

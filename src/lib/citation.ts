@@ -1,6 +1,29 @@
 import type { Paper } from '../db';
 import { t } from '../i18n';
 
+// ---------- kinds of item: journal article, book, web page, ... ----------
+export const PAPER_TYPES = ['article', 'inproceedings', 'book', 'incollection', 'thesis', 'report', 'online', 'misc'] as const;
+export type PaperType = (typeof PAPER_TYPES)[number];
+const TYPE_ALIAS: Record<string, PaperType> = {
+  'journal-article': 'article', phdthesis: 'thesis', mastersthesis: 'thesis', dissertation: 'thesis',
+  techreport: 'report', conference: 'inproceedings', proceedings: 'inproceedings', 'proceedings-article': 'inproceedings',
+  inbook: 'incollection', 'book-chapter': 'incollection', 'book-section': 'incollection', 'edited-book': 'book', monograph: 'book',
+  webpage: 'online', electronic: 'online', www: 'online', 'posted-content': 'misc', unpublished: 'misc',
+};
+/** the kind of an item (a missing or unknown type counts as a journal article / other) */
+export function paperType(p: Pick<Paper, 'type'>): PaperType {
+  const k = (p.type ?? '').toLowerCase();
+  if (!k) return 'article';
+  return (PAPER_TYPES as readonly string[]).includes(k) ? (k as PaperType) : TYPE_ALIAS[k] ?? 'misc';
+}
+export const typeLabel = (k: PaperType) =>
+  ({ article: t('期刊论文'), inproceedings: t('会议论文'), book: t('书籍'), incollection: t('书籍章节'), thesis: t('学位论文'), report: t('报告'), online: t('网页'), misc: t('其他') })[k];
+/** what the "journal" field holds for each kind */
+export const venueLabel = (k: PaperType) =>
+  ({ article: t('期刊 / 出版物'), inproceedings: t('会议名称'), book: t('出版社'), incollection: t('所在书名'), thesis: t('学校'), report: t('发布机构'), online: t('网站名称'), misc: t('出处') })[k];
+/** CrossRef's work types → ours */
+export const crossrefType = (s?: string): PaperType | undefined => (s ? TYPE_ALIAS[s] ?? ((PAPER_TYPES as readonly string[]).includes(s) ? (s as PaperType) : undefined) : undefined);
+
 export function lastName(author: string): string {
   if (author.includes(',')) return author.split(',')[0].trim();
   const parts = author.trim().split(/\s+/);
@@ -42,15 +65,24 @@ export function apaReference(p: Paper): string {
   else if (authors.length > 1) au = authors.slice(0, -1).join(', ') + ', & ' + authors[authors.length - 1];
   const parts: string[] = [];
   parts.push(`${au || t('佚名')} (${p.year ?? 'n.d.'}).`);
-  parts.push(`${p.title}.`);
-  if (p.journal) {
-    let j = p.journal;
-    if (p.volume) j += `, ${p.volume}`;
-    if (p.issue) j += `(${p.issue})`;
-    if (p.pages) j += `, ${p.pages}`;
-    parts.push(j + '.');
+  const k = paperType(p);
+  const pp = p.pages ? `pp. ${p.pages}` : '';
+  if (k === 'book') parts.push(`${p.title}.`, ...(p.journal ? [p.journal + '.'] : []));
+  else if (k === 'incollection' || k === 'inproceedings') parts.push(`${p.title}.`, ...(p.journal ? [`In ${p.journal}${pp ? ` (${pp})` : ''}.`] : []));
+  else if (k === 'thesis') parts.push(`${p.title} [${t('学位论文')}${p.journal ? ', ' + p.journal : ''}].`);
+  else if (k === 'report' || k === 'online' || k === 'misc') parts.push(`${p.title}.`, ...(p.journal ? [p.journal + '.'] : []));
+  else {
+    parts.push(`${p.title}.`);
+    if (p.journal) {
+      let j = p.journal;
+      if (p.volume) j += `, ${p.volume}`;
+      if (p.issue) j += `(${p.issue})`;
+      if (p.pages) j += `, ${p.pages}`;
+      parts.push(j + '.');
+    }
   }
   if (p.doi) parts.push(`https://doi.org/${p.doi}`);
+  else if ((k === 'online' || k === 'misc' || k === 'report') && p.url) parts.push(p.url);
   return parts.join(' ');
 }
 
@@ -71,7 +103,7 @@ export function toBibTeX(p: Paper): string {
     ['title', p.title],
     ['author', p.authors.join(' and ')],
     ['year', p.year?.toString()],
-    ['journal', p.journal],
+    [({ article: 'journal', inproceedings: 'booktitle', incollection: 'booktitle', book: 'publisher', thesis: 'school', report: 'institution', online: 'howpublished', misc: 'howpublished' } as const)[paperType(p)], p.journal],
     ['volume', p.volume],
     ['number', p.issue],
     ['pages', p.pages],
@@ -84,15 +116,18 @@ export function toBibTeX(p: Paper): string {
     .filter(([, v]) => v)
     .map(([k, v]) => `  ${k} = {${v}}`)
     .join(',\n');
-  return `@${p.type || 'article'}{${p.citeKey},\n${body}\n}`;
+  const entry = ({ thesis: 'phdthesis', report: 'techreport', online: 'misc' } as Record<string, string>)[paperType(p)] ?? paperType(p);
+  return `@${entry}{${p.citeKey},\n${body}\n}`;
 }
 
 export function toRIS(p: Paper): string {
-  const lines = ['TY  - JOUR'];
+  const k = paperType(p);
+  const lines = ['TY  - ' + { article: 'JOUR', inproceedings: 'CONF', book: 'BOOK', incollection: 'CHAP', thesis: 'THES', report: 'RPRT', online: 'ELEC', misc: 'GEN' }[k]];
   lines.push(`TI  - ${p.title}`);
   p.authors.forEach((a) => lines.push(`AU  - ${a}`));
   if (p.year) lines.push(`PY  - ${p.year}`);
-  if (p.journal) lines.push(`JO  - ${p.journal}`);
+  if (p.journal) lines.push(`${{ article: 'JO', inproceedings: 'T2', incollection: 'T2', book: 'PB', thesis: 'PB', report: 'PB', online: 'T2', misc: 'T2' }[k]}  - ${p.journal}`);
+  if (p.url) lines.push(`UR  - ${p.url}`);
   if (p.volume) lines.push(`VL  - ${p.volume}`);
   if (p.issue) lines.push(`IS  - ${p.issue}`);
   if (p.pages) lines.push(`SP  - ${p.pages}`);
@@ -159,7 +194,7 @@ export function parseBibTeX(src: string): Partial<Paper>[] {
       title: fields.title || t('(无标题)'),
       authors: fields.author ? fields.author.split(/\s+and\s+/i).map((s) => s.trim()) : [],
       year: fields.year ? parseInt(fields.year) || undefined : undefined,
-      journal: fields.journal || fields.booktitle,
+      journal: fields.journal || fields.booktitle || fields.publisher || fields.school || fields.institution || (fields.howpublished && !/\\url|^https?:/i.test(fields.howpublished) ? fields.howpublished : undefined),
       volume: fields.volume,
       issue: fields.number,
       pages: fields.pages,
