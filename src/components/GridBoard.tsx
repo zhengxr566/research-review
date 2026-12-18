@@ -1032,7 +1032,18 @@ export default function GridBoard({
         })()}
         {(!c.noTitle || isTitleOnly(c)) && <div className="gb-head" title={c.title}>
           {editTitle ? (
-            <InlineEdit value={c.title} placeholder={t('标题')} onDone={(v) => (setEditing(null), v !== null && v.trim() !== c.title && updateCard(c.id, { title: v.trim() }))} />
+            <InlineEdit
+              value={c.title}
+              placeholder={t('标题')}
+              onDone={async (v, next) => {
+                setEditing(null);
+                if (v === null) return;
+                if (v.trim() !== c.title) await updateCard(c.id, { title: v.trim() });
+                // Enter after the title goes straight on to the card's content: its first entry (a new one when empty) or its note
+                if (next && txt) setEditing({ card: c.id, text: true });
+                else if (next && c.kind !== 'topic') setEditing({ card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) });
+              }}
+            />
           ) : (
             <span>{c.title || <i className="gb-ph">{kindLabel(c.kind)}</i>}</span>
           )}
