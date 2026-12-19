@@ -7,10 +7,11 @@
  *   private GitHub repository (see github.ts), so several devices share one library.
  */
 import { db, setMutationListener, type MutationEvent } from '../db';
-import { checkRepo, commitFiles, createBlob, getBlobBytes, getBlobText, getGhConfig, getHead, getTree, initRepo, setGhConfig, useSync, type GhConfig } from './github';
+import { checkRepo, repoSize, commitFiles, createBlob, getBlobBytes, getBlobText, getGhConfig, getHead, getTree, initRepo, setGhConfig, useSync, type GhConfig } from './github';
 
 interface DesktopLib {
   info(): Promise<{ dir: string }>;
+  usage?(): Promise<{ sizes: Record<string, number>; free: number | null; total: number | null }>;
   loadAll(): Promise<Record<string, unknown[]> & { pdfs: string[] }>;
   apply(ops: { table: string; id: string; data: unknown | null }[]): Promise<boolean>;
   readPdf(id: string): Promise<Uint8Array | null>;
@@ -161,7 +162,11 @@ function serializeShard(rows: Record<string, unknown>[]) {
 }
 
 // ---- persisted sync state (per device) ----
-const K = { head: 'rr.ghHead', tree: 'rr.ghTree', dirty: 'rr.ghDirty', up: 'rr.pdfUploads', del: 'rr.pdfDeletes', owner: 'rr.cacheOwner' };
+const K = { head: 'rr.ghHead', tree: 'rr.ghTree', dirty: 'rr.ghDirty', up: 'rr.pdfUploads', del: 'rr.pdfDeletes', owner: 'rr.cacheOwner', big: 'rr.pdfTooBig' };
+/** GitHub refuses files of 100 MB and more: such PDFs stay on this device only */
+export const GH_FILE_LIMIT = 100 * 1024 * 1024;
+/** PDFs kept on this device only because they are too large for GitHub */
+export const tooBigPdfs = (): string[] => loadJson(K.big, []);
 const loadJson = <T,>(k: string, d: T): T => {
   try {
     return JSON.parse(localStorage.getItem(k) || 'null') ?? d;
@@ -303,7 +308,10 @@ async function push(c: GhConfig) {
     for (const id of ups) {
       if (bytes > 30e6) break;
       const f = await db.files.get(id);
-      if (f) {
+      if (f && f.data.size >= GH_FILE_LIMIT) {
+        // too large for GitHub: skip it instead of failing the whole sync
+        setList(K.big, [...tooBigPdfs(), id]);
+      } else if (f) {
         files.push({ path: pdfPath(id), sha: await createBlob(c, f.data) });
         bytes += f.data.size;
       }
@@ -484,7 +492,11 @@ export async function disconnectGitHub() {
 export async function savePdf(paperId: string, data: ArrayBuffer) {
   if (lib) return void (await lib.writePdf(paperId, new Uint8Array(data)));
   await db.files.put({ paperId, data: new Blob([data], { type: 'application/pdf' }) });
-  if (cfg) {
+  if (cfg && data.byteLength >= GH_FILE_LIMIT) {
+    // GitHub cannot take it: keep it here only, and say so
+    setList(K.big, [...tooBigPdfs(), paperId]);
+    window.dispatchEvent(new CustomEvent('rr-pdf-too-big', { detail: { paperId, size: data.byteLength } }));
+  } else if (cfg) {
     setList(K.up, [...pdfUploads(), paperId]);
     setList(K.del, pdfDeletes().filter((x) => x !== paperId));
     scheduleSync(2500);
@@ -516,6 +528,7 @@ export async function deletePdfs(ids: string[]) {
   if (lib) for (const id of ids) await lib.deletePdf(id);
   else {
     await db.files.bulkDelete(ids);
+    setList(K.big, tooBigPdfs().filter((x) => !ids.includes(x)));
     if (cfg) {
       setList(K.up, pdfUploads().filter((x) => !ids.includes(x)));
       setList(K.del, [...pdfDeletes(), ...ids]);
@@ -527,6 +540,30 @@ export async function deletePdfs(ids: string[]) {
 export async function allPdfIds(): Promise<string[]> {
   if (lib || cfg) return (await db.papers.toArray()).filter((p) => p.hasFile).map((p) => p.id);
   return (await db.files.toCollection().primaryKeys()) as string[];
+}
+
+/** how much room the library takes and has: browser storage or the desktop disk, the PDFs, the GitHub repository */
+export async function storageUsage() {
+  const sizes = new Map<string, number>();
+  let used: number | null = null;
+  let quota: number | null = null;
+  let persisted: boolean | null = null;
+  if (lib?.usage) {
+    const u = await lib.usage();
+    for (const [id, n] of Object.entries(u.sizes)) sizes.set(id, n);
+    used = u.total !== null && u.free !== null ? u.total - u.free : null;
+    quota = u.total;
+  } else if (!lib) {
+    await db.files.each((f) => void sizes.set(f.paperId, f.data.size));
+    const est = await navigator.storage?.estimate?.().catch(() => null);
+    // the browser's figure lags behind recent writes; it is never less than the PDFs themselves
+    const pdfs = [...sizes.values()].reduce((x, y) => x + y, 0);
+    used = est?.usage != null ? Math.max(est.usage, pdfs) : null;
+    quota = est?.quota ?? null;
+    persisted = (await navigator.storage?.persisted?.().catch(() => null)) ?? null;
+  }
+  const repo = cfg ? await repoSize(cfg) : null;
+  return { desktop: !!lib, sizes, used, quota, persisted, repo, synced: !!cfg, tooBig: tooBigPdfs() };
 }
 
 export const libraryFolder = {

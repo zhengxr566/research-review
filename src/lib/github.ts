@@ -77,6 +77,16 @@ async function gh(c: GhConfig, path: string, init: RequestInit & { raw?: boolean
 const r = (c: GhConfig) => '/repos/' + c.repo;
 
 /** check the token and the repository; returns a readable problem or null */
+/** the repository's size in bytes as GitHub reports it (updated by GitHub with some delay) */
+export async function repoSize(c: GhConfig): Promise<number | null> {
+  try {
+    const info = await gh(c, r(c));
+    return typeof info.size === 'number' ? info.size * 1024 : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function checkRepo(c: GhConfig): Promise<string | null> {
   try {
     const info = await gh(c, r(c));

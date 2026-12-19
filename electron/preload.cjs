@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('desktop', {
   setLang: (lang) => ipcRenderer.send('set-lang', String(lang)),
   lib: {
     info: () => ipcRenderer.invoke('lib:info'),
+    usage: () => ipcRenderer.invoke('lib:usage'),
     loadAll: () => ipcRenderer.invoke('lib:loadAll'),
     apply: (ops) => ipcRenderer.invoke('lib:apply', ops),
     readPdf: (id) => ipcRenderer.invoke('lib:readPdf', String(id)),

@@ -5,8 +5,9 @@ import { downloadBlob, exportBackup, importBackup } from './lib/actions';
 import { flush, isDesktop, isWeb, libraryFolder, onSaveError, syncNow, unsyncedCount } from './lib/storage';
 import { getGhConfig, useSync } from './lib/github';
 import SyncSettings from './components/SyncSettings';
+import StorageDialog, { fmtBytes } from './components/StorageDialog';
 import { authorShort } from './lib/citation';
-import { useDialog, useMenu, useStore, type DialogReq, type MenuItem } from './store';
+import { confirmDialog, useDialog, useMenu, useStore, type DialogReq, type MenuItem } from './store';
 import LibraryView from './components/LibraryView';
 import Reader from './components/Reader';
 import Sidebar from './components/Sidebar';
@@ -175,6 +176,16 @@ export default function App() {
   }, []);
   const sync = useSync();
   const [showSync, setShowSync] = useState(false);
+  const [showStorage, setShowStorage] = useState(false);
+  // a PDF too large for GitHub was added: it stays on this device only
+  useEffect(() => {
+    const h = (e: Event) => {
+      const { size } = (e as CustomEvent<{ size: number }>).detail;
+      confirmDialog(t('PDF 太大，无法同步'), t('这个 PDF 有 {s}，超过了 GitHub 单个文件 100 MB 的上限。它只保存在这台设备上，其他设备看不到 PDF（文献信息和批注照常同步）。可以先压缩 PDF 再重新附加。', { s: fmtBytes(size) }), t('知道了'));
+    };
+    window.addEventListener('rr-pdf-too-big', h);
+    return () => window.removeEventListener('rr-pdf-too-big', h);
+  }, []);
   const ghRepo = sync.state === 'off' ? '' : getGhConfig()?.repo ?? '';
   const syncLabel = { off: t('设置同步'), syncing: t('同步中…'), ok: t('已同步'), offline: t('离线'), error: t('同步出错') }[ghRepo ? sync.state : 'off'];
   useEffect(() => {
@@ -292,6 +303,7 @@ export default function App() {
                     { divider: true, label: '' },
                   ]
                 : []),
+              { label: t('存储空间…'), onClick: () => setShowStorage(true) },
               { label: t('新手指引'), onClick: () => startTour() },
               { divider: true, label: '' },
               { label: t('导出完整备份（含 PDF）'), onClick: async () => { setStatus(t('正在打包备份…')); downloadBlob(await exportBackup(true), `research-review-backup-${new Date().toISOString().slice(0, 10)}.json`); setStatus(''); } },
@@ -347,6 +359,7 @@ export default function App() {
       </div>
       {status && <div className="status-toast">{status}</div>}
       {showSync && <SyncSettings onClose={() => setShowSync(false)} />}
+      {showStorage && <StorageDialog onClose={() => setShowStorage(false)} />}
       <Tour />
       <Dialog />
       <ContextMenu />

@@ -402,6 +402,20 @@ table.matrix td:first-child { text-align: left; }
 .modal { background: var(--surface); border-radius: 14px; padding: 20px 22px 18px; width: 440px; max-width: 92vw; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 12px; animation: pop 0.14s ease-out; }
 .modal h3 { margin: 0; font-size: 15.5px; font-weight: 600; }
 .modal p { margin: 0; color: var(--muted); line-height: 1.65; }
+.storage-modal { width: 480px; outline: none; }
+.storage-modal section { display: flex; flex-direction: column; gap: 5px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.storage-modal h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.st-bar { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.st-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.st-bar.warn span { background: #c0812b; }
+.warn-text { color: #a5641a; }
+.danger-text { color: var(--danger); }
+.st-sub { margin-top: 4px; }
+.st-list { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.st-list li { display: flex; gap: 8px; align-items: baseline; }
+.st-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.st-name:hover { text-decoration: underline; }
+.st-size { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 .ctx-menu { position: fixed; z-index: 200; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 5px; min-width: 190px; max-height: 70vh; overflow-y: auto; animation: fade 0.08s; }

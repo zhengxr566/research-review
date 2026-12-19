@@ -103,6 +103,30 @@ async function atomicWrite(file, data) {
 
 ipcMain.handle('lib:info', () => ({ dir: libraryDir }));
 
+// sizes of the stored PDFs and the free space on the library's disk (for the storage overview)
+ipcMain.handle('lib:usage', async () => {
+  const dir = path.join(libraryDir, 'pdfs');
+  const sizes = {};
+  for (const n of await fsp.readdir(dir).catch(() => [])) {
+    if (!n.endsWith('.pdf')) continue;
+    try {
+      sizes[n.slice(0, -4)] = (await fsp.stat(path.join(dir, n))).size;
+    } catch {
+      /* removed meanwhile */
+    }
+  }
+  let free = null;
+  let total = null;
+  try {
+    const s = await fsp.statfs(libraryDir);
+    free = s.bavail * s.bsize;
+    total = s.blocks * s.bsize;
+  } catch {
+    /* not available on this system */
+  }
+  return { sizes, free, total };
+});
+
 ipcMain.handle('lib:loadAll', async () => {
   ensureLibrary(libraryDir);
   const out = {};
