@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- ResearchReview: minimal mark - two cards linked to a third, on flat ink blue -->
+  <rect width="512" height="512" rx="112" fill="#2c4a5e"/>
+  <path d="M216 176 H256 V256 H296 M216 336 H256 V256" fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+  <rect x="112" y="136" width="104" height="80" rx="20" fill="#ffffff"/>
+  <rect x="112" y="296" width="104" height="80" rx="20" fill="#ffffff"/>
+  <rect x="296" y="196" width="104" height="120" rx="20" fill="#ffffff"/>
+</svg>
