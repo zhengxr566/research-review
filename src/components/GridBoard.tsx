@@ -674,6 +674,7 @@ export default function GridBoard({
   // ---- export a picked area as a sharp PNG on white ----
   const exportRegion = async (region: { x: number; y: number; w: number; h: number }) => {
     const scale = safeScale(region.w, region.h, 3);
+    await document.fonts?.ready; // the canvas draws text only in fonts that are loaded
     // load the pictures of picture cards first (drawing is synchronous)
     const images = new Map<string, HTMLImageElement>();
     for (const b of boxes.values()) {

@@ -3,7 +3,8 @@
    ============================================================ */
 :root {
   /* Meiryo first (Windows); Mac / iPad fall back to Hiragino, then the Chinese system fonts for characters Meiryo lacks */
-  --font: Meiryo, 'Meiryo UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans JP', system-ui, sans-serif;
+  /* Latin text in Inter; CJK characters are not in Inter's ranges and fall through to the system's CJK fonts */
+  --font: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Meiryo, 'Meiryo UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans JP', system-ui, sans-serif;
   --bg: #ffffff;
   --surface: #ffffff;
   --subtle: #faf9f7;

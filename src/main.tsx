@@ -1,6 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import 'pdfjs-dist/web/pdf_viewer.css';
+// Inter for Latin letters and digits (bundled, works offline); Japanese and Chinese fall through to the system fonts
+import '@fontsource-variable/inter/wght.css';
 import './styles.css';
 import App from './App';
 import { t, useLang } from './i18n';

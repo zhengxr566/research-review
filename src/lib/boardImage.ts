@@ -23,7 +23,7 @@ export type ImgInput = {
   images?: Map<string, HTMLImageElement>; // card pictures, already loaded
 };
 
-const FONT = "Meiryo, 'Meiryo UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif";
+const FONT = "'Inter Variable', 'Segoe UI', -apple-system, Meiryo, 'Meiryo UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif";
 const font = (px: number, weight = 400) => `${weight} ${px}px ${FONT}`;
 
 /** colour a share of the way from white to hex (like CSS color-mix with #fff) */
