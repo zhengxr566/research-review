@@ -31,6 +31,8 @@ export async function updateCard(id: string, changes: Partial<Card>) {
 
 /** delete a card everywhere: its connections and its places on all boards */
 export async function deleteCard(id: string) {
+  const img = (await db.cards.get(id))?.image?.id;
+  if (img) await db.cardImages.delete(img);
   await db.transaction('rw', db.cards, db.cardLinks, db.boardCards, async () => {
     await db.cardLinks.where('from').equals(id).delete();
     await db.cardLinks.where('to').equals(id).delete();

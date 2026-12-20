@@ -667,6 +667,10 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 .cp-kinds { margin-bottom: 8px; }
 .cp-title { width: 100%; box-sizing: border-box; font-size: 15px; font-weight: 650; resize: none; }
 .cp-paper { font-size: 12.5px; line-height: 1.5; }
+.cp-image { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--border); border-radius: 8px; outline: none; }
+.cp-image:focus, .cp-image.over { border-color: var(--accent); background: var(--accent-soft); }
+.cp-image img { max-width: 100%; max-height: 260px; object-fit: contain; align-self: flex-start; border-radius: 4px; }
+.cp-image > .muted { padding: 18px 4px; text-align: center; }
 .cp-row { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .cp-rowtext { width: 100%; box-sizing: border-box; font-size: 12.5px; }
 .cp-row-tools { display: flex; align-items: center; gap: 2px; justify-content: flex-end; }
@@ -1126,6 +1130,11 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .cp-url a.mini { display: inline-flex; align-items: center; justify-content: center; }
 .gb-url { flex-shrink: 0; margin-left: 4px; display: inline-flex; color: color-mix(in srgb, var(--tc) 80%, #000); opacity: .7; }
 .gb-url:hover { opacity: 1; }
+.gb-img { margin: 4px 8px 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 2px; }
+.gb-img img { width: 100%; height: 100%; object-fit: contain; pointer-events: auto; user-select: none; }
+.gb-img.empty { border: 1px dashed color-mix(in srgb, var(--tc) 40%, transparent); font-size: 11.5px; }
+.gb-lightbox { position: fixed; inset: 0; z-index: 300; background: rgba(20, 18, 15, .78); display: flex; align-items: center; justify-content: center; cursor: zoom-out; outline: none; }
+.gb-lightbox img { max-width: 92vw; max-height: 92vh; object-fit: contain; background: #fff; box-shadow: 0 10px 40px rgba(0,0,0,.4); }
 .gb-urlline { display: flex; align-items: center; gap: 4px; height: 18px; margin: 4px 4px 0; font-size: 11px; color: color-mix(in srgb, var(--tc) 75%, #000); opacity: .75; text-decoration: none; min-width: 0; }
 .gb-urlline span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .gb-urlline svg { flex: none; }

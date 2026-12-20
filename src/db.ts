@@ -176,6 +176,8 @@ export interface Card {
   noTitle?: boolean; // the title is kept but not shown on the board
   titleOnly?: boolean; // topic cards: only the title, centred in the box (the list and note are hidden)
   asText?: boolean; // shown as a free-text note (its note) instead of entries; the entries are kept
+  asImage?: boolean; // shown as its picture instead of entries (entries and note are kept)
+  image?: { id: string; w: number; h: number }; // the picture (in cardImages) and its size in pixels
   createdAt: number;
   updatedAt: number;
 }
@@ -233,6 +235,13 @@ export interface QuestionNet {
   order: number;
   createdAt: number;
   folderId?: string | null; // the folder it is filed in (none = top level)
+}
+
+/** A picture shown on a card, as a data URL (scaled down to at most 1600 px) */
+export interface CardImage {
+  id: string;
+  data: string;
+  at: number;
 }
 
 /** Folders that hold card networks, nested like the topic-library folders */
@@ -312,6 +321,7 @@ class RRDatabase extends Dexie {
   cardTypes!: Table<CardType, string>;
   ocrPages!: Table<OcrPage, string>;
   netFolders!: Table<NetFolder, string>;
+  cardImages!: Table<CardImage, string>;
 
   constructor() {
     super('research-review');
@@ -333,6 +343,7 @@ class RRDatabase extends Dexie {
     this.version(7).stores({ cardTypes: 'id' });
     this.version(8).stores({ ocrPages: 'id, paperId' });
     this.version(9).stores({ netFolders: 'id, parentId' });
+    this.version(10).stores({ cardImages: 'id' });
   }
 }
 

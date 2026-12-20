@@ -6,7 +6,7 @@
 import type { Card, CardLink } from '../db';
 
 type Pt = { x: number; y: number };
-export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean };
+export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean; imgH?: number };
 export type ImgRoute = { l: CardLink; pts: Pt[]; st: { c: string; w: number; dash?: string; m: string }; mid: Pt };
 export type ImgFrame = { x: number; y: number; w: number; h: number; text?: string; color?: string; highlight?: boolean };
 export type ImgInput = {
@@ -20,6 +20,7 @@ export type ImgInput = {
   paperTitle: (card: Card) => string | undefined;
   marker: (m: string) => [string, number];
   geo: { HEAD: number; ROW: number; BULLET: number; INFO: number; NOTE_LINE: number };
+  images?: Map<string, HTMLImageElement>; // card pictures, already loaded
 };
 
 const FONT = "Meiryo, 'Meiryo UI', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', sans-serif";
@@ -197,14 +198,25 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
       y += 10;
     }
     // topic: its note
-    if ((c.kind === 'topic' || c.asText) && b.noteLines) {
+    // a picture card: its picture, fitted into the box it has on the board
+    if (c.asImage && c.kind !== 'topic') {
+      const im = c.image ? inp.images?.get(c.image.id) : undefined;
+      const bw = b.w - 32, bh = b.imgH ?? 72;
+      if (im && im.naturalWidth) {
+        const k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight);
+        const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
+        ctx.drawImage(im, b.x + 16 + (bw - dw) / 2, y + 4 + (bh - dh) / 2, dw, dh);
+      }
+      y += bh + 8;
+    }
+    if ((c.kind === 'topic' || (c.asText && !c.asImage)) && b.noteLines) {
       ctx.font = font(12);
       ctx.fillStyle = '#3b3934';
       wrap(ctx, c.note.trim(), inner - 8, b.noteLines).forEach((ln, i) => ctx.fillText(ln, px + 4, y + 6 + geo.NOTE_LINE / 2 + i * geo.NOTE_LINE));
       y += b.noteLines * geo.NOTE_LINE + 12;
     }
     // entries
-    if (c.kind !== 'topic' && !c.asText) {
+    if (c.kind !== 'topic' && !c.asText && !c.asImage) {
       for (const r of c.rows) {
         const cy = y + geo.ROW / 2;
         ctx.fillStyle = tc;

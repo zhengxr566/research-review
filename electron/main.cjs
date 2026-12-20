@@ -72,7 +72,7 @@ function L(s, vars) {
 }
 
 // ---------- library folder ----------
-const TABLES = ['papers', 'collections', 'annotations', 'topicFolders', 'topics', 'topicItems', 'topicDocs', 'recommendations', 'questions', 'questionLinks', 'questionNets', 'boardCards', 'boardEdges', 'cards', 'cardLinks', 'cardTypes', 'ocrPages', 'netFolders'];
+const TABLES = ['papers', 'collections', 'annotations', 'topicFolders', 'topics', 'topicItems', 'topicDocs', 'recommendations', 'questions', 'questionLinks', 'questionNets', 'boardCards', 'boardEdges', 'cards', 'cardLinks', 'cardTypes', 'ocrPages', 'netFolders', 'cardImages'];
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 function defaultLibraryDir() {

@@ -359,6 +359,7 @@ export async function exportBackup(includeFiles: boolean): Promise<Blob> {
     questionLinks: await db.questionLinks.toArray(),
     questionNets: await db.questionNets.toArray(),
     netFolders: await db.netFolders.toArray(),
+    cardImages: await db.cardImages.toArray(),
     boardCards: await db.boardCards.toArray(),
     boardEdges: await db.boardEdges.toArray(),
     cards: await db.cards.toArray(),
@@ -393,6 +394,7 @@ export async function importBackup(text: string) {
     await db.questionLinks.bulkPut(d.questionLinks ?? []);
     await db.questionNets.bulkPut(d.questionNets ?? []);
     await db.netFolders.bulkPut(d.netFolders ?? []);
+    await db.cardImages.bulkPut(d.cardImages ?? []);
     await db.boardCards.bulkPut(d.boardCards ?? []);
     await db.boardEdges.bulkPut(d.boardEdges ?? []);
     await db.cards.bulkPut(d.cards ?? []);

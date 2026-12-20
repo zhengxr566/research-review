@@ -1,10 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { drawBoardImage, safeScale } from '../lib/boardImage';
 import { db, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
 import { addFrame, addRow, safeUrl, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
+import { firstImage, imageHeight, setCardImage } from '../lib/cardImages';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
 import { t } from '../i18n';
@@ -26,7 +28,19 @@ export const FRAME_COLORS: Record<string, string> = { yellow: '#c9971c', blue: '
 const FRAME_NAMES: Record<string, string> = { yellow: '黄', blue: '蓝', green: '绿', red: '红', purple: '紫', gray: '灰' };
 const TEXT_MAX = 40; // a card in text form shows up to this many lines of its note
 /** a card shown as a free-text note instead of entries (topics always list) */
-const isText = (c: Card) => !!c.asText && c.kind !== 'topic';
+const isText = (c: Card) => !!c.asText && !c.asImage && c.kind !== 'topic';
+/** a card shown as its picture (entries and note are kept, not shown) */
+const isImg = (c: Card) => !!c.asImage && c.kind !== 'topic';
+
+/** a card's picture, loaded from its own table; double-click shows it large */
+function BoardImage({ card, height, onOpen }: { card: Card; height: number; onOpen: (src: string) => void }) {
+  const img = useLiveQuery(() => (card.image ? db.cardImages.get(card.image.id) : undefined), [card.image?.id]);
+  return (
+    <div className={'gb-img' + (card.image ? '' : ' empty')} style={{ height }} onDoubleClick={(e) => img && (e.stopPropagation(), onOpen(img.data))}>
+      {img ? <img src={img.data} alt="" draggable={false} /> : <i className="gb-ph">{card.image ? '' : t('拖入或粘贴图片')}</i>}
+    </div>
+  );
+}
 /** a topic shown as its title alone, centred */
 const isTitleOnly = (c: Card) => !!c.titleOnly && c.kind === 'topic';
 /** the side of box b nearest to point w */
@@ -114,6 +128,7 @@ interface Box {
   clip?: boolean;
   head: number; // height above the content: HEAD, or HEAD_NONE without a title
   noteLines?: number; // topic cards: lines of the note shown under the list // manual height smaller than the content
+  imgH?: number; // picture cards: the picture's height
 }
 interface Pt {
   x: number;
@@ -186,6 +201,7 @@ export default function GridBoard({
   const [selLink, setSelLink] = useState<string | null>(null);
   const [connect, setConnect] = useState<{ from: string; fromRow?: string; a: Pt; b: Pt } | null>(null);
   const [dropHint, setDropHint] = useState(false);
+  const [lightbox, setLightbox] = useState<string | null>(null);
   const [bendDrag, setBendDrag] = useState<{ id: string; v: number } | null>(null);
   const [sizeDrag, setSizeDrag] = useState<{ id: string; w: number; h: number } | null>(null);
   const [frameDrag, setFrameDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
@@ -282,25 +298,27 @@ export default function GridBoard({
       const bullets = isList(card.kind) && !only ? links.filter(listedIn).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
       const txt = isText(card);
-      const rowsH = card.kind === 'topic' || txt ? 0 : (card.rows.length + 1) * ROW;
+      const img = isImg(card);
+      const rowsH = card.kind === 'topic' || txt || img ? 0 : (card.rows.length + 1) * ROW;
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
+      const imgH = img ? imageHeight(card, sz.w ?? cardW(card.kind)) : 0;
       const nl = only ? 0 : card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
       const urlH = !only && cardUrl(card) ? URL_H : 0;
-      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + urlH + 8;
+      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + urlH + (img ? imgH + 8 : 0) + 8;
       const head = card.noTitle && !only ? HEAD_NONE : HEAD;
       const titleH = only ? noteLines(card.title || ' ', (sz.w ?? cardW(card.kind)) * 0.75, 4) * 24 + 36 : 0; // ~16px text: 3/4 of the 12px estimate per line
-      const need = Math.ceil(Math.max(only ? Math.max(80, titleH) : card.noTitle ? 40 : minH(card.kind), only ? 0 : head + body) / GRID) * GRID;
+      const need = Math.ceil(Math.max(only ? Math.max(80, titleH) : card.noTitle || img ? 40 : minH(card.kind), only ? 0 : head + body) / GRID) * GRID;
       const h = sz.h ? Math.max(head + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : groupDrag?.ids.has(card.id) ? { x: b.x + groupDrag.dx, y: b.y + groupDrag.dy } : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, head });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, head, imgH });
     }
     return out;
   }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch, paperMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
-    if (!rowId || isText(b.card)) return null;
+    if (!rowId || isText(b.card) || isImg(b.card)) return null;
     const i = b.card.rows.findIndex((r) => r.id === rowId);
     if (i < 0) return null;
     const base = b.head + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
@@ -656,6 +674,16 @@ export default function GridBoard({
   // ---- export a picked area as a sharp PNG on white ----
   const exportRegion = async (region: { x: number; y: number; w: number; h: number }) => {
     const scale = safeScale(region.w, region.h, 3);
+    // load the pictures of picture cards first (drawing is synchronous)
+    const images = new Map<string, HTMLImageElement>();
+    for (const b of boxes.values()) {
+      const im = isImg(b.card) && b.card.image ? await db.cardImages.get(b.card.image.id) : undefined;
+      if (!im) continue;
+      const el = new Image();
+      el.src = im.data;
+      await el.decode().catch(() => {});
+      images.set(im.id, el);
+    }
     const cv = drawBoardImage(
       {
         region,
@@ -668,6 +696,7 @@ export default function GridBoard({
         paperTitle: (c) => (c.paperId ? paperMap.get(c.paperId)?.title ?? t('（文献已删除）') : undefined),
         marker: (m) => markers[m] ?? markers.darkBig,
         geo: { HEAD, ROW, BULLET, INFO, NOTE_LINE },
+        images,
       },
       scale,
     );
@@ -810,10 +839,27 @@ export default function GridBoard({
 
   // ---- drop cards from the dataset table ----
   const onDragOver = (e: React.DragEvent) => {
-    if (e.dataTransfer.types.includes(DT_CARD)) (e.preventDefault(), setDropHint(true));
+    if (e.dataTransfer.types.includes(DT_CARD) || e.dataTransfer.types.includes('Files')) (e.preventDefault(), setDropHint(true));
+  };
+  /** a picture dropped or pasted: onto a card it becomes that card's picture, elsewhere a new card holds it */
+  const putImage = async (file: Blob, onCard: string | null, at: Pt) => {
+    let id = onCard;
+    if (!id) {
+      id = await createCard(defaultKind(), '');
+      await updateCard(id, { noTitle: true });
+      await placeCard(netId, id, snap(at.x - cardW(defaultKind()) / 2), snap(at.y - 20));
+    }
+    await setCardImage(id, file);
+    onSelect(id);
   };
   const onDrop = async (e: React.DragEvent) => {
     setDropHint(false);
+    const file = firstImage(e.dataTransfer.files);
+    if (file) {
+      e.preventDefault();
+      const onCard = (e.target as HTMLElement).closest('[data-card]')?.getAttribute('data-card') ?? null;
+      return void putImage(file, onCard, toWorld(e.clientX, e.clientY));
+    }
     const id = e.dataTransfer.getData(DT_CARD);
     if (!id || !cards.has(id)) return;
     e.preventDefault();
@@ -837,7 +883,30 @@ export default function GridBoard({
       { label: t('编辑标题'), onClick: () => setEditing({ card: c.id }) },
       ...(c.kind !== 'topic' ? [{ label: t('添加条目'), onClick: async () => setEditing({ card: c.id, row: await addRow(c.id) }) }] : []),
       ...(branch.folded.has(c.id) || branch.under(c.id).size ? [{ label: branch.folded.has(c.id) ? t('展开分支') : t('收起分支（{n} 张）', { n: branch.under(c.id).size }), onClick: () => toggleFold(b) }] : []),
-      ...(c.kind !== 'topic' ? [{ label: c.asText ? t('改为条目') : t('改为文本笔记'), onClick: () => updateCard(c.id, { asText: c.asText ? undefined : true }) }] : []),
+      ...(c.kind !== 'topic'
+        ? [
+            {
+              label: t('显示为'),
+              submenu: [
+                { label: (!c.asText && !c.asImage ? '✓ ' : '　 ') + t('条目'), onClick: () => updateCard(c.id, { asText: undefined, asImage: undefined }) },
+                { label: (isText(c) ? '✓ ' : '　 ') + t('文本笔记'), onClick: () => updateCard(c.id, { asText: true, asImage: undefined }) },
+                { label: (isImg(c) ? '✓ ' : '　 ') + t('图片'), onClick: () => updateCard(c.id, { asImage: true, asText: undefined }) },
+              ],
+            },
+            ...(isImg(c)
+              ? [{
+                  label: c.image ? t('换一张图片…') : t('选择图片…'),
+                  onClick: () => {
+                    const inp = document.createElement('input');
+                    inp.type = 'file';
+                    inp.accept = 'image/*';
+                    inp.onchange = () => { const f = firstImage(inp.files); if (f) setCardImage(c.id, f); };
+                    inp.click();
+                  },
+                }]
+              : []),
+          ]
+        : []),
       ...(c.kind === 'topic' ? [{ label: c.titleOnly ? t('显示列表和笔记') : t('只显示标题（上下居中）'), onClick: () => updateCard(c.id, { titleOnly: c.titleOnly ? undefined : true }) }] : []),
       ...(isTitleOnly(c) ? [] : [{ label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) }]),
       ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),
@@ -1028,7 +1097,7 @@ export default function GridBoard({
         className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle && !isTitleOnly(c) ? ' notitle' : '') + (isTitleOnly(c) ? ' titleonly' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
-        onDoubleClick={async (e) => (e.stopPropagation(), setEditing(txt && !(e.target as HTMLElement).closest('.gb-head') ? { card: c.id, text: true } : c.noTitle && c.kind !== 'topic' ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
+        onDoubleClick={async (e) => (e.stopPropagation(), setEditing(txt && !(e.target as HTMLElement).closest('.gb-head') ? { card: c.id, text: true } : c.noTitle && c.kind !== 'topic' && !isImg(c) ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
         onContextMenu={(e) => cardMenu(e, b)}
       >
         {(() => {
@@ -1051,7 +1120,7 @@ export default function GridBoard({
                 if (v.trim() !== c.title) await updateCard(c.id, { title: v.trim() });
                 // Enter after the title goes straight on to the card's content: its first entry (a new one when empty) or its note
                 if (next && txt) setEditing({ card: c.id, text: true });
-                else if (next && c.kind !== 'topic') setEditing({ card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) });
+                else if (next && c.kind !== 'topic' && !isImg(c)) setEditing({ card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) });
               }}
             />
           ) : (
@@ -1084,7 +1153,8 @@ export default function GridBoard({
             {c.note.trim() || <i className="gb-ph">{t('双击写笔记')}</i>}
           </div>
         ) : null}
-        {(c.kind === 'topic' || txt ? [] : c.rows).map((r) =>
+        {isImg(c) && <BoardImage card={c} height={b.imgH ?? 72} onOpen={setLightbox} />}
+        {(c.kind === 'topic' || txt || isImg(c) ? [] : c.rows).map((r) =>
           editing?.card === c.id && editing.row === r.id ? (
             <div key={r.id} className="gb-row editing">
               <InlineEdit
@@ -1114,7 +1184,7 @@ export default function GridBoard({
             </div>
           ),
         )}
-        {c.kind !== 'topic' && !txt && (
+        {c.kind !== 'topic' && !txt && !isImg(c) && (
           <div
             className="gb-row add"
             onPointerDown={(e) => e.stopPropagation()}
@@ -1156,8 +1226,24 @@ export default function GridBoard({
       onDragOver={onDragOver}
       onDragLeave={() => setDropHint(false)}
       onDrop={onDrop}
+      onPaste={(e) => {
+        const tag = (e.target as HTMLElement).tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        const file = firstImage(e.clipboardData?.files);
+        if (!file) return;
+        e.preventDefault();
+        const r = wrapRef.current!.getBoundingClientRect();
+        putImage(file, selected && cards.has(selected) && isImg(cards.get(selected)!) ? selected : null, toWorld(r.left + r.width / 2, r.top + r.height / 2));
+      }}
       style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${g}px ${g}px` }}
     >
+      {lightbox &&
+        createPortal(
+          <div className="gb-lightbox" onPointerDown={() => setLightbox(null)} onKeyDown={(e) => e.key === 'Escape' && setLightbox(null)} tabIndex={-1} ref={(el) => el?.focus()}>
+            <img src={lightbox} alt="" />
+          </div>,
+          document.body,
+        )}
       <div className="gb-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         {frames.map(renderFrame)}
         <svg className="gb-svg">

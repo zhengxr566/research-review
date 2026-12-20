@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db';
+import { firstImage, removeCardImage, setCardImage } from '../lib/cardImages';
 import type { Card, CardLink, Paper } from '../db';
 import { useCardTypes } from '../lib/cardTypes';
 import { addRow, cleanUrl, safeUrl, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
@@ -25,6 +28,48 @@ function UrlField({ card }: { card: Card }) {
           <Icon name="external" size={13} />
         </a>
       )}
+    </div>
+  );
+}
+
+/** the card's picture: choose a file, drop one or paste one; shown on the board instead of the entries */
+function ImageField({ card }: { card: Card }) {
+  const img = useLiveQuery(() => (card.image ? db.cardImages.get(card.image.id) : undefined), [card.image?.id]);
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const put = async (f: Blob | null) => {
+    if (!f) return;
+    setBusy(true);
+    try {
+      await setCardImage(card.id, f);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div
+      className={'cp-image' + (over ? ' over' : '')}
+      tabIndex={0}
+      onPaste={(e) => {
+        const f = firstImage(e.clipboardData?.files);
+        if (f) (e.preventDefault(), put(f));
+      }}
+      onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setOver(true))}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        const f = firstImage(e.dataTransfer.files);
+        if (f) (e.preventDefault(), put(f));
+      }}
+    >
+      {img ? <img src={img.data} alt="" /> : <div className="muted small">{busy ? t('正在处理图片…') : t('把图片拖到这里，或点这里后按 Ctrl+V 粘贴')}</div>}
+      <div className="row gap">
+        <button onClick={() => input.current?.click()}>{card.image ? t('换一张图片…') : t('选择图片…')}</button>
+        {card.image && <button onClick={() => removeCardImage(card)}>{t('删除图片')}</button>}
+        {card.image && <span className="muted small">{card.image.w} × {card.image.h}</span>}
+      </div>
+      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => (put(firstImage(e.target.files)), (e.target.value = ''))} />
     </div>
   );
 }
@@ -137,12 +182,20 @@ export default function CardPanel({
 
       {c.kind !== 'topic' && (
         <div className="seg cp-form">
-          <button className={c.asText ? '' : 'on'} onClick={() => updateCard(c.id, { asText: undefined })}>{t('条目')}</button>
-          <button className={c.asText ? 'on' : ''} onClick={() => updateCard(c.id, { asText: true })}>{t('文本笔记')}</button>
+          <button className={c.asText || c.asImage ? '' : 'on'} onClick={() => updateCard(c.id, { asText: undefined, asImage: undefined })}>{t('条目')}</button>
+          <button className={c.asText && !c.asImage ? 'on' : ''} onClick={() => updateCard(c.id, { asText: true, asImage: undefined })}>{t('文本笔记')}</button>
+          <button className={c.asImage ? 'on' : ''} onClick={() => updateCard(c.id, { asImage: true, asText: undefined })}>{t('图片')}</button>
         </div>
       )}
 
-      {c.kind !== 'topic' && !c.asText && (
+      {c.kind !== 'topic' && c.asImage && (
+        <div className="field">
+          <span>{t('图片（显示在卡片上）')}</span>
+          <ImageField key={'i' + c.id} card={c} />
+        </div>
+      )}
+
+      {c.kind !== 'topic' && !c.asText && !c.asImage && (
         <div className="field">
           <span>{t('条目')} {c.rows.length || ''}</span>
           {c.rows.map((r, i) => (
