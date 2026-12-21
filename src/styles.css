@@ -230,7 +230,13 @@ th .dot.unread { background: var(--faint); }
 
 /* ---------- reader ---------- */
 .reader { flex: 1; min-width: 0; flex-direction: column; }
-.reader-main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.reader-main { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.find-bar { position: absolute; top: 48px; right: 50%; transform: translateX(50%); z-index: 30; display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg); color: var(--muted); }
+.find-bar input { width: 240px; height: 28px; }
+.find-count { min-width: 64px; font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.find-hit { position: absolute; background: rgba(255, 196, 0, .38); border-radius: 2px; mix-blend-mode: multiply; }
+.find-hit.cur { background: rgba(255, 120, 0, .55); box-shadow: 0 0 0 2px rgba(230, 110, 0, .8); }
 .reader-toolbar { display: flex; align-items: center; gap: 6px; height: 46px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .reader-toolbar .zoomv { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .reader-toolbar .hint { margin-left: 8px; color: var(--faint); }

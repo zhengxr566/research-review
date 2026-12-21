@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { db, type Paper } from '../db';
-import { attachPdf, updatePaper } from '../lib/actions';
+import { attachPdf, downloadPdfs, updatePaper } from '../lib/actions';
 import { apaReference, inTextCitation, paperType, PAPER_TYPES, toBibTeX, typeLabel, venueLabel } from '../lib/citation';
 import { normalizeDoi, resolveMetadata } from '../lib/crossref';
 import { useStore } from '../store';
@@ -211,7 +211,10 @@ export default function PaperDetails({ paper, multi = 0, inReader = false, onHid
           {!inReader && (
             <div className="row gap">
               {paper.hasFile ? (
-                <button className="primary" onClick={() => openPaper(paper.id)}>{t('阅读 PDF')}</button>
+                <>
+                  <button className="primary" onClick={() => openPaper(paper.id)}>{t('阅读 PDF')}</button>
+                  <button className="icon-only" onClick={() => downloadPdfs([paper])} title={t('下载 PDF')}><Icon name="download" size={14} /></button>
+                </>
               ) : (
                 <button onClick={() => attachInput.current?.click()}>{t('附加 PDF…')}</button>
               )}

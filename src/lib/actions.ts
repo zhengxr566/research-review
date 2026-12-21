@@ -413,6 +413,28 @@ export function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** a readable file name for a paper's PDF: 「Yamada 2020 - Title.pdf」 */
+export function pdfFileName(p: Paper) {
+  const who = p.authors[0]?.split(',')[0].trim();
+  const head = [who, p.year].filter(Boolean).join(' ');
+  const title = (p.title || p.fileName?.replace(/\.pdf$/i, '') || 'paper').slice(0, 80);
+  return ((head ? head + ' - ' : '') + title).replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
+}
+
+/** save papers' PDFs to the computer (the Downloads folder, or where the browser asks); returns how many */
+export async function downloadPdfs(papers: Paper[]) {
+  let n = 0;
+  for (const p of papers) {
+    if (!p.hasFile) continue;
+    const buf = await readPdf(p.id);
+    if (!buf) continue;
+    downloadBlob(new Blob([buf], { type: 'application/pdf' }), pdfFileName(p));
+    n++;
+    if (papers.length > 1) await new Promise((r) => setTimeout(r, 400)); // browsers drop downloads started all at once
+  }
+  return n;
+}
+
 /** Look up DOI, year, journal… online for existing papers (by DOI, otherwise by title). Returns how many were updated. */
 export async function refreshMetadata(ids: string[], onProgress?: (msg: string) => void) {
   let n = 0;

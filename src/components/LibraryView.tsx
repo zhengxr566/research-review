@@ -9,6 +9,7 @@ import {
   addPapersToTopic,
   deletePapers,
   downloadBlob,
+  downloadPdfs,
   importBibTeX,
   importPdfFiles,
   refreshMetadata,
@@ -225,6 +226,9 @@ export default function LibraryView() {
     showMenu(e, [
       { label: t('打开'), onClick: () => openPaper(p.id), disabled: !p.hasFile },
       ...(isDesktop && p.hasFile ? [{ label: t('在文件夹中显示 PDF'), onClick: () => libraryFolder.showPdf(p.id) }] : []),
+      ...(papers.some((x) => ids.includes(x.id) && x.hasFile)
+        ? [{ label: ids.length > 1 ? t('下载 PDF（{n} 篇）', { n: papers.filter((x) => ids.includes(x.id) && x.hasFile).length }) : t('下载 PDF'), onClick: () => downloadPdfs(papers.filter((x) => ids.includes(x.id))) }]
+        : []),
       { label: p.favorite ? t('取消收藏') : t('收藏'), onClick: () => ids.forEach((id) => updatePaper(id, { favorite: !p.favorite })) },
       { label: p.read ? t('标为未读') : t('标为已读'), onClick: () => ids.forEach((id) => updatePaper(id, { read: !p.read })) },
       {

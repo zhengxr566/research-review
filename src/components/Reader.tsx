@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { db, type Annotation, type NRect, type OcrPage, type OutlineEntry } from '../db';
 import { cancelOcr, clearOcr, looksScanned, needsSpace, runOcr, type OcrProgress } from '../lib/ocr';
-import { addAnnotation, addExcerptToTopic, deleteAnnotation, PALETTE, updatePaper } from '../lib/actions';
+import { addAnnotation, addExcerptToTopic, deleteAnnotation, downloadPdfs, PALETTE, updatePaper } from '../lib/actions';
 import { loadPdf, pdfjs } from '../lib/pdf';
+import { findOnPage, indexPage, normQuery, type Hit, type PageIndex } from '../lib/pdfSearch';
 import { readPdf } from '../lib/storage';
 import PanelResizer from './PanelResizer';
 import ReaderNav from './ReaderNav';
@@ -79,6 +80,7 @@ function PdfPage({
   placingNote,
   onPlaceNote,
   ocr,
+  marks,
 }: {
   doc: PDFDocumentProxy;
   num: number;
@@ -89,6 +91,7 @@ function PdfPage({
   placingNote: boolean;
   onPlaceNote: (page: number, x: number, y: number) => void;
   ocr?: OcrPage;
+  marks?: { rects: NRect[]; cur: boolean }[]; // search matches on this page
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -189,6 +192,11 @@ function PdfPage({
           ),
         )}
       </div>
+      {marks && marks.length > 0 && (
+        <div className="find-layer">
+          {marks.flatMap((m, i) => m.rects.map((r, j) => <div key={i + '-' + j} className={'find-hit' + (m.cur ? ' cur' : '')} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }} />))}
+        </div>
+      )}
       <div ref={textRef} className="textLayer" />
       <div className="page-num">{num}</div>
     </div>
@@ -237,6 +245,14 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const [scanned, setScanned] = useState(false);
   const [ocrRun, setOcrRun] = useState<OcrProgress | null>(null);
   const [ocrMenu, setOcrMenu] = useState<{ x: number; y: number } | null>(null);
+  // ---- search in this PDF ----
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQ, setFindQ] = useState('');
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [hitAt, setHitAt] = useState(0);
+  const [finding, setFinding] = useState<{ done: number; total: number } | null>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const pageIdx = useRef(new Map<string, PageIndex>()); // "<page>:<ocr time>" → its text, kept while the PDF is open
   const ocrStop = useRef(false);
   const ocrBusy = useRef(false); // this reader is running a recognition
   const jump = useStore((s) => s.jump);
@@ -345,6 +361,68 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     },
     [],
   );
+
+  // ---- search in this PDF ----
+  const openFind = () => {
+    setFindOpen(true);
+    requestAnimationFrame(() => (findInput.current?.focus(), findInput.current?.select()));
+  };
+  /** show match i (wrapping around), placed a third of the way down the view */
+  const goHit = (i: number, list = hits) => {
+    if (!list.length) return;
+    const k = ((i % list.length) + list.length) % list.length;
+    setHitAt(k);
+    const h = list[k];
+    const sc = scrollRef.current;
+    const el = sc?.querySelector<HTMLElement>(`[data-page="${h.page}"]`);
+    if (!sc || !el) return;
+    const r = h.rects[0];
+    sc.scrollTop = el.offsetTop + r.y * el.offsetHeight - sc.clientHeight / 3;
+    const x = el.offsetLeft + r.x * el.offsetWidth;
+    if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 60) sc.scrollLeft = x - sc.clientWidth / 3;
+  };
+  useEffect(() => {
+    const q = normQuery(findQ);
+    if (!findOpen || !doc || !q) {
+      setHits([]);
+      setFinding(null);
+      return;
+    }
+    let stop = false;
+    const timer = setTimeout(async () => {
+      const all: Hit[] = [];
+      const n = doc.numPages;
+      for (let p = 1; p <= n; p++) {
+        if (stop) return;
+        const o = ocrMap.get(p);
+        const key = p + ':' + (o?.at ?? '');
+        let idx = pageIdx.current.get(key);
+        if (!idx) {
+          try {
+            idx = await indexPage(doc, p, o);
+          } catch {
+            continue;
+          }
+          pageIdx.current.set(key, idx);
+        }
+        all.push(...findOnPage(idx, q, p));
+        if (p % 10 === 0 && p < n && !stop) (setFinding({ done: p, total: n }), setHits([...all]));
+      }
+      if (stop) return;
+      setHits(all);
+      setFinding(null);
+      // start at the first match on or after the page being read
+      const k = all.findIndex((h) => h.page >= page);
+      goHit(k < 0 ? 0 : k, all);
+    }, 250);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findQ, findOpen, doc, ocrPages]);
+  const marksByPage = new Map<number, { rects: NRect[]; cur: boolean }[]>();
+  hits.forEach((h, i) => marksByPage.set(h.page, [...(marksByPage.get(h.page) ?? []), { rects: h.rects, cur: i === hitAt }]));
 
   // jump requests (from topic library etc.)
   useEffect(() => {
@@ -492,6 +570,9 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+' || e.key === ';')) return (e.preventDefault(), zoom(scale + 0.1));
       if ((e.ctrlKey || e.metaKey) && e.key === '-') return (e.preventDefault(), zoom(scale - 0.1));
       if ((e.ctrlKey || e.metaKey) && e.key === '0') return (e.preventDefault(), fitWidth());
+      // Ctrl+F searches this PDF (instead of the browser's own find); F3 / Shift+F3 step through the matches
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') return (e.preventDefault(), openFind());
+      if (e.key === 'F3' && findOpen) return (e.preventDefault(), goHit(hitAt + (e.shiftKey ? -1 : 1)));
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'Escape') (setSel(null), setShowTopicPanel(false), setActiveAnn(null), setPlacingNote(false));
@@ -658,6 +739,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           <span className="muted">/ {sizes.length}</span>
           <div className="sep" />
           <button className={placingNote ? 'on' : ''} onClick={() => setPlacingNote(!placingNote)} title={t('在页面上点击放置便签')}><Icon name="note" size={14} /> {t('便签')}</button>
+          <button className={findOpen ? 'on' : ''} onClick={() => (findOpen ? setFindOpen(false) : openFind())} title={t('在这篇文献的全文中搜索（Ctrl+F）')} disabled={!doc}><Icon name="search" size={14} /> {t('搜索')}</button>
           {ocrRun ? (
             <span className="ocr-run">
               <span className="ocr-bar"><i style={{ width: `${Math.round(((ocrRun.done + (ocrRun.stage === 'read' ? ocrRun.pct : 0)) / ocrRun.total) * 100)}%` }} /></span>
@@ -678,15 +760,37 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
               }}
               disabled={!doc}
             >
-              <Icon name="search" size={14} /> {t('识别文字')}
+              <Icon name="fileText" size={14} /> {t('识别文字')}
             </button>
           )}
           <span className="muted small hint">
             {scanned && !ocrMap.has(page) && !ocrRun ? t('这篇 PDF 像是扫描件，文字选不中：可以先点「识别文字」') : t('选中文字即可高亮、批注或加入主题库')}
           </span>
           <div className="spacer" />
+          <button className="icon-btn" onClick={() => paper && downloadPdfs([paper])} title={t('下载 PDF')} disabled={!paper}><Icon name="download" size={15} /></button>
           <button className={'icon-btn' + (right ? ' on' : '')} onClick={() => setRight(right ? null : 'annotations')} title={right ? t('收起右栏') : t('展开右栏')}><Icon name="sidebarRight" size={15} /></button>
         </div>
+        {findOpen && (
+          <div className="find-bar">
+            <Icon name="search" size={14} />
+            <input
+              ref={findInput}
+              value={findQ}
+              placeholder={t('在这篇文献中搜索…')}
+              onChange={(e) => setFindQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.preventDefault(), goHit(hitAt + (e.shiftKey ? -1 : 1)));
+                else if (e.key === 'Escape') (e.stopPropagation(), setFindOpen(false));
+              }}
+            />
+            <span className="find-count">
+              {finding ? t('搜索中… {d}/{n} 页', { d: finding.done, n: finding.total }) : normQuery(findQ) ? (hits.length ? `${Math.min(hitAt, hits.length - 1) + 1} / ${hits.length}` : t('没有找到')) : ''}
+            </span>
+            <button className="icon-btn" disabled={!hits.length} onClick={() => goHit(hitAt - 1)} title={t('上一个（Shift+Enter）')}>↑</button>
+            <button className="icon-btn" disabled={!hits.length} onClick={() => goHit(hitAt + 1)} title={t('下一个（Enter）')}>↓</button>
+            <button className="icon-btn" onClick={() => setFindOpen(false)} title={t('关闭（Esc）')}><Icon name="x" size={13} /></button>
+          </div>
+        )}
         <div className="reader-body">
           {left && (
             <aside className="reader-side left">
@@ -717,6 +821,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   flashId={flashId}
                   placingNote={placingNote}
                   ocr={ocrMap.get(i + 1)}
+                  marks={marksByPage.get(i + 1)}
                   onPlaceNote={async (pg, x, y) => {
                     setPlacingNote(false);
                     const note = await askNote(t('便签内容'));
