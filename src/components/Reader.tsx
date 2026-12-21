@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { db, type Annotation, type NRect, type OcrPage, type OutlineEntry } from '../db';
 import { cancelOcr, clearOcr, looksScanned, needsSpace, runOcr, type OcrProgress } from '../lib/ocr';
@@ -233,6 +233,59 @@ interface Sel {
   text: string;
   x: number;
   y: number;
+  top: number; // top of the selection, in the same (scrolled content) coordinates
+}
+
+/**
+ * A popup inside the scrolling page area that always stays in view: below the point it belongs to,
+ * above it (above the selection) when there is no room below, and pushed in from the left and right edges.
+ */
+function FitPop({ x, y, top, scroller, className, children, onMouseUp, onMouseDown }: {
+  x: number;
+  y: number;
+  top?: number;
+  scroller: React.RefObject<HTMLDivElement>;
+  className: string;
+  children: React.ReactNode;
+  onMouseUp?: (e: React.MouseEvent) => void;
+  onMouseDown?: (e: React.MouseEvent) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y + 12 });
+  const place = () => {
+    const el = ref.current;
+    const sc = scroller.current;
+    if (!el || !sc) return;
+    const m = 8;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const x0 = sc.scrollLeft + m;
+    const x1 = sc.scrollLeft + sc.clientWidth - m;
+    const y0 = sc.scrollTop + m;
+    const y1 = sc.scrollTop + sc.clientHeight - m;
+    const left = Math.max(x0, Math.min(x, x1 - w));
+    let tp = y + 12;
+    if (tp + h > y1) {
+      const above = (top ?? y) - 12 - h;
+      tp = above >= y0 ? above : Math.max(y0, y1 - h);
+    }
+    setPos((p) => (Math.abs(p.left - left) < 0.5 && Math.abs(p.top - tp) < 0.5 ? p : { left, top: tp }));
+  };
+  // measured before the first paint, and again whenever its size changes (a note being typed, a list opening)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(place, [x, y, top]);
+  useEffect(() => {
+    const ro = new ResizeObserver(place);
+    if (ref.current) ro.observe(ref.current);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [x, y, top]);
+  return (
+    // its own natural width (not squeezed by how close it is to the right edge, which would move it again), at most the view's width
+    <div ref={ref} className={className} style={{ ...pos, width: 'max-content', maxWidth: (scroller.current?.clientWidth ?? 800) - 16 }} onMouseUp={onMouseUp} onMouseDown={onMouseDown}>
+      {children}
+    </div>
+  );
 }
 
 export default function Reader({ paperId, active }: { paperId: string; active: boolean }) {
@@ -510,8 +563,17 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         .map((r) => ({ x: (r.left - pr.left) / pr.width, y: (r.top - pr.top) / pr.height, w: r.width / pr.width, h: r.height / pr.height }));
       const text = cleanText(s.toString());
       if (!text || !rects.length) return;
-      const host = scrollRef.current!.getBoundingClientRect();
-      setSel({ page: Number(startEl.dataset.page), rects: mergeRects(rects), text, x: e.clientX - host.left, y: e.clientY - host.top + scrollRef.current!.scrollTop });
+      const sc = scrollRef.current!;
+      const host = sc.getBoundingClientRect();
+      const selTop = Math.min(...[...range.getClientRects()].map((r) => r.top));
+      setSel({
+        page: Number(startEl.dataset.page),
+        rects: mergeRects(rects),
+        text,
+        x: e.clientX - host.left + sc.scrollLeft,
+        y: e.clientY - host.top + sc.scrollTop,
+        top: Math.min(selTop, e.clientY) - host.top + sc.scrollTop,
+      });
       setActiveAnn(null);
       return;
     }
@@ -531,7 +593,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     );
     const host = scrollRef.current!.getBoundingClientRect();
     setSel(null);
-    setActiveAnn(hit ? { ann: hit, x: e.clientX - host.left, y: e.clientY - host.top + scrollRef.current!.scrollTop } : null);
+    setActiveAnn(hit ? { ann: hit, x: e.clientX - host.left + scrollRef.current!.scrollLeft, y: e.clientY - host.top + scrollRef.current!.scrollTop } : null);
   };
 
   const highlight = async (color: string, note = '') => {
@@ -831,7 +893,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
               ))}
 
             {sel && !showTopicPanel && (
-              <div className="sel-toolbar" style={{ left: sel.x, top: sel.y + 12 }} onMouseUp={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
+              <FitPop className="sel-toolbar" x={sel.x} y={sel.y} top={sel.top} scroller={scrollRef} onMouseUp={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
                 {HL_COLORS.map((c) => (
                   <span key={c} className="swatch" style={{ background: c }} title={t('高亮')} onClick={() => highlight(c)} />
                 ))}
@@ -869,15 +931,15 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   {t('设为目录')}
                 </button>
                 <button onClick={() => (navigator.clipboard.writeText(sel.text), setSel(null))}>{t('复制')}</button>
-              </div>
+              </FitPop>
             )}
             {sel && showTopicPanel && (
-              <div className="topic-pop" style={{ left: Math.min(sel.x, (scrollRef.current?.clientWidth ?? 800) - 360), top: sel.y + 12 }} onMouseUp={(e) => e.stopPropagation()}>
+              <FitPop className="topic-pop" x={sel.x} y={sel.y} top={sel.top} scroller={scrollRef} onMouseUp={(e) => e.stopPropagation()}>
                 <AddToTopic text={sel.text} onCancel={() => (setShowTopicPanel(false), setSel(null))} onDone={addSelToTopic} />
-              </div>
+              </FitPop>
             )}
             {activeAnn && (
-              <div className="ann-pop" style={{ left: activeAnn.x, top: activeAnn.y + 10 }} onMouseUp={(e) => e.stopPropagation()}>
+              <FitPop className="ann-pop" x={activeAnn.x} y={activeAnn.y} scroller={scrollRef} onMouseUp={(e) => e.stopPropagation()}>
                 {activeAnn.ann.kind === 'highlight' && (
                   <div className="row gap">
                     {HL_COLORS.map((c) => (
@@ -900,7 +962,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   </button>
                   <button className="danger" onClick={() => (deleteAnnotation(activeAnn.ann.id), setActiveAnn(null))}>{t('删除')}</button>
                 </div>
-              </div>
+              </FitPop>
             )}
           </div>
           {right && (
