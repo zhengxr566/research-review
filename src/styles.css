@@ -43,9 +43,15 @@
 /* proportional kana spacing on titles, buttons and card headings reads tighter and cleaner */
 :root:lang(ja) :is(h1, h2, h3, button, .gb-head, .gb-frame-bar, .nav-item, .cv-dock-tabs, .gb-tag) { font-feature-settings: 'palt'; letter-spacing: .02em; }
 html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #dcd8d0; border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
-::-webkit-scrollbar-thumb:hover { background-color: #c8c3ba; }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb { background: #cbc6bc; border-radius: 10px; border: 2px solid transparent; background-clip: content-box; min-height: 40px; min-width: 40px; }
+::-webkit-scrollbar-thumb:hover { background-color: #a8a196; }
+::-webkit-scrollbar-thumb:active { background-color: var(--accent); }
+/* the PDF pages: a wide bar that is easy to grab, and never tiny however long the paper is */
+.pages::-webkit-scrollbar { width: 18px; height: 14px; }
+.pages::-webkit-scrollbar-thumb { background-color: #b9b3a8; min-height: 56px; min-width: 56px; }
+.pages::-webkit-scrollbar-thumb:hover { background-color: #968f83; }
+.pages::-webkit-scrollbar-thumb:active { background-color: var(--accent); }
 ::-webkit-scrollbar-track { background: transparent; }
 
 .icon { flex-shrink: 0; vertical-align: -0.15em; }
@@ -482,7 +488,7 @@ table.matrix td:first-child { text-align: left; }
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
 .details, .reader-side { position: relative; }
 .panel-resize { position: absolute; top: 0; bottom: 0; width: 6px; z-index: 5; cursor: col-resize; }
-.panel-resize.left { left: -3px; }
+.panel-resize.left { left: 0; } /* inside its panel, so it does not cover the scrollbar beside it */
 .panel-resize.right { right: -3px; }
 .panel-resize:hover, .panel-resize.on { background: var(--accent); opacity: 0.3; }
 
