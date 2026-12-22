@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { db, type Annotation, type NRect, type OcrPage, type OutlineEntry } from '../db';
 import { cancelOcr, clearOcr, looksScanned, needsSpace, runOcr, type OcrProgress } from '../lib/ocr';
@@ -234,6 +234,7 @@ interface Sel {
   x: number;
   y: number;
   top: number; // top of the selection, in the same (scrolled content) coordinates
+  pane: number; // the half of a split view it was made in
 }
 
 /**
@@ -313,11 +314,22 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [error, setError] = useState('');
-  const [scale, setScale] = useState(() => Number(localStorage.getItem('rr.scale')) || 1.3);
-  const [page, setPage] = useState(1);
+  // the page area can be split into an upper (0) and a lower (1) half, each with its own place and zoom.
+  // The toolbar, contents, search and jumps act on the half last clicked.
+  const [split, setSplit] = useState(false);
+  const [ratio, setRatio] = useState(() => Number(localStorage.getItem('rr.splitRatio')) || 0.5);
+  const [cur, setCur] = useState(0);
+  const curRef = useRef(0);
+  const activate = (i: number) => ((curRef.current = i), setCur(i));
+  const [scales, setScales] = useState<number[]>(() => Array(2).fill(Number(localStorage.getItem('rr.scale')) || 1.3));
+  const [pagesAt, setPagesAt] = useState<number[]>([1, 1]);
+  const scale = scales[cur];
+  const page = pagesAt[cur];
+  const setScale = (v: number, i = curRef.current) => setScales((a) => (a[i] === v ? a : a.map((x, k) => (k === i ? v : x))));
+  const setPage = (v: number, i = curRef.current) => setPagesAt((a) => (a[i] === v ? a : a.map((x, k) => (k === i ? v : x))));
   const [sel, setSel] = useState<Sel | null>(null);
   const [showTopicPanel, setShowTopicPanel] = useState(false);
-  const [activeAnn, setActiveAnn] = useState<{ ann: Annotation; x: number; y: number } | null>(null);
+  const [activeAnn, setActiveAnn] = useState<{ ann: Annotation; x: number; y: number; pane: number } | null>(null);
   const [flashId, setFlashId] = useState<string>();
   // left column: library tree or PDF outline; right column: annotations or details. Both remembered.
   const [left, setLeftState] = useState<'library' | 'outline' | null>(() => (localStorage.getItem('rr.readerLeft') ?? 'library') as never || null);
@@ -331,7 +343,11 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const [pdfOutline, setPdfOutline] = useState<OutlineEntry[]>([]);
   const [tocEdit, setTocEdit] = useState<{ i: number; text: string } | null>(null);
   const showMenu = useMenu((s) => s.show);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const pane0 = useRef<HTMLDivElement>(null);
+  const pane1 = useRef<HTMLDivElement>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
+  /** the scrolling area of the half in use */
+  const scrollRef = useMemo(() => ({ get current() { return (curRef.current ? pane1.current : null) ?? pane0.current; } }), []);
 
   // load document
   useEffect(() => {
@@ -378,7 +394,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     };
   }, [paperId]);
 
-  useEffect(() => localStorage.setItem('rr.scale', String(scale)), [scale]);
+  useEffect(() => localStorage.setItem('rr.scale', String(scales[0])), [scales]);
 
   // text recognition (OCR) for scanned pages
   const startOcr = async (pages: number[]) => {
@@ -430,7 +446,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     const el = sc?.querySelector<HTMLElement>(`[data-page="${h.page}"]`);
     if (!sc || !el) return;
     const r = h.rects[0];
-    sc.scrollTop = el.offsetTop + r.y * el.offsetHeight - sc.clientHeight / 3;
+    sc.scrollTop = el.offsetTop + r.y * el.offsetHeight - Math.max(sc.clientHeight / 3, Math.min(70, sc.clientHeight / 2)); // clear of the search bar
     const x = el.offsetLeft + r.x * el.offsetWidth;
     if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 60) sc.scrollLeft = x - sc.clientWidth / 3;
   };
@@ -501,8 +517,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   // Ctrl+wheel (and a trackpad pinch) anywhere in the reader zooms the PDF pages only, never the
   // whole window; the spot under the pointer stays put
   const rootRef = useRef<HTMLDivElement>(null);
-  const scaleNow = useRef(scale);
-  scaleNow.current = scale;
+  const scaleNow = useRef(scales);
+  scaleNow.current = scales;
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -510,19 +526,22 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      const el = scrollRef.current;
+      // the half under the pointer, else the one in use
+      const i = pane1.current?.contains(e.target as Node) ? 1 : pane0.current?.contains(e.target as Node) ? 0 : curRef.current;
+      const el = i ? pane1.current : pane0.current;
       if (!el) return;
+      const was = scaleNow.current[i];
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      const ns = Math.min(4, Math.max(0.4, Math.round(scaleNow.current * Math.exp(-dy * 0.0015) * 100) / 100));
-      if (ns === scaleNow.current) return;
+      const ns = Math.min(4, Math.max(0.4, Math.round(was * Math.exp(-dy * 0.0015) * 100) / 100));
+      if (ns === was) return;
       const r = el.getBoundingClientRect();
       const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
       const ox = inside ? e.clientX - r.left : el.clientWidth / 2;
       const oy = inside ? e.clientY - r.top : el.clientHeight / 2;
       const fx = (el.scrollLeft + ox) / Math.max(1, el.scrollWidth);
       const fy = (el.scrollTop + oy) / Math.max(1, el.scrollHeight);
-      scaleNow.current = ns;
-      setScale(ns);
+      scaleNow.current = scaleNow.current.map((x, k) => (k === i ? ns : x));
+      setScale(ns, i);
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => {
         el.scrollLeft = fx * el.scrollWidth - ox;
@@ -537,24 +556,79 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     if (el && sizes[0]) zoom((el.clientWidth - 48) / sizes[0].w);
   };
 
-  const onScroll = () => {
-    const el = scrollRef.current;
+  // ---- split view ----
+  const openSplit = () => {
+    setScales((a) => [a[0], a[0]]);
+    setPagesAt((a) => [a[0], a[0]]);
+    setSplit(true);
+    activate(1); // contents, search and page numbers now move the lower half; the upper one stays put
+  };
+  // the lower half opens at the place being read
+  useLayoutEffect(() => {
+    if (!split || !pane0.current || !pane1.current) return;
+    pane1.current.scrollTop = pane0.current.scrollTop;
+    pane1.current.scrollLeft = pane0.current.scrollLeft;
+  }, [split]);
+  /** back to one view, showing what the kept half showed */
+  const closeSplit = (keep = 0) => {
+    const from = pane1.current;
+    const at = keep === 1 && from ? { x: from.scrollLeft, y: from.scrollTop } : null;
+    if (at) {
+      setScales((a) => [a[1], a[1]]);
+      setPagesAt((a) => [a[1], a[1]]);
+    }
+    setSplit(false);
+    activate(0);
+    setSel(null);
+    setShowTopicPanel(false);
+    setActiveAnn(null);
+    if (at) requestAnimationFrame(() => pane0.current?.scrollTo(at.x, at.y));
+  };
+  const toggleSplit = () => (split ? closeSplit() : openSplit());
+  /** drag the divider; dropped at the very top or bottom it closes that half, as in Word */
+  const dragSplit = (e: React.PointerEvent) => {
+    const box = splitRef.current?.getBoundingClientRect();
+    if (!box || e.button !== 0) return;
+    e.preventDefault();
+    const start = ratio;
+    let r = ratio;
+    const move = (ev: PointerEvent) => setRatio((r = Math.min(0.98, Math.max(0.02, (ev.clientY - box.top) / box.height))));
+    const end = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      document.body.classList.remove('row-resizing');
+      if (r < 0.08 || r > 0.92) {
+        setRatio(start > 0.08 && start < 0.92 ? start : 0.5);
+        if (ev.type === 'pointerup') closeSplit(r < 0.08 ? 1 : 0);
+      } else localStorage.setItem('rr.splitRatio', String(r));
+    };
+    document.body.classList.add('row-resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+
+  const onScroll = (i: number) => {
+    const el = i ? pane1.current : pane0.current;
     if (!el) return;
     const pages = el.querySelectorAll<HTMLElement>('[data-page]');
     const mid = el.scrollTop + el.clientHeight / 3;
     for (const p of pages) {
       if (p.offsetTop + p.offsetHeight > mid) {
-        setPage(Number(p.dataset.page));
+        setPage(Number(p.dataset.page), i);
         break;
       }
     }
   };
 
-  const onMouseUp = (e: React.MouseEvent) => {
+  const onMouseUp = (e: React.MouseEvent, pane: number) => {
     if (showTopicPanel || placingNote) return;
+    const sc = (pane ? pane1 : pane0).current!;
     const s = window.getSelection();
     if (s && !s.isCollapsed && s.rangeCount) {
       const range = s.getRangeAt(0);
+      if (!sc.contains(range.commonAncestorContainer)) return; // dragged from one half into the other
       const startEl = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest<HTMLElement>('[data-page]');
       if (!startEl) return;
       const pr = startEl.getBoundingClientRect();
@@ -563,7 +637,6 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         .map((r) => ({ x: (r.left - pr.left) / pr.width, y: (r.top - pr.top) / pr.height, w: r.width / pr.width, h: r.height / pr.height }));
       const text = cleanText(s.toString());
       if (!text || !rects.length) return;
-      const sc = scrollRef.current!;
       const host = sc.getBoundingClientRect();
       const selTop = Math.min(...[...range.getClientRects()].map((r) => r.top));
       setSel({
@@ -573,6 +646,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         x: e.clientX - host.left + sc.scrollLeft,
         y: e.clientY - host.top + sc.scrollTop,
         top: Math.min(selTop, e.clientY) - host.top + sc.scrollTop,
+        pane,
       });
       setActiveAnn(null);
       return;
@@ -591,9 +665,9 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           ? Math.abs(a.rects[0].x - px) < 0.03 && Math.abs(a.rects[0].y + 0.01 - py) < 0.025
           : a.rects.some((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h)),
     );
-    const host = scrollRef.current!.getBoundingClientRect();
+    const host = sc.getBoundingClientRect();
     setSel(null);
-    setActiveAnn(hit ? { ann: hit, x: e.clientX - host.left + scrollRef.current!.scrollLeft, y: e.clientY - host.top + scrollRef.current!.scrollTop } : null);
+    setActiveAnn(hit ? { ann: hit, x: e.clientX - host.left + sc.scrollLeft, y: e.clientY - host.top + sc.scrollTop, pane } : null);
   };
 
   const highlight = async (color: string, note = '') => {
@@ -634,6 +708,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       if ((e.ctrlKey || e.metaKey) && e.key === '0') return (e.preventDefault(), fitWidth());
       // Ctrl+F searches this PDF (instead of the browser's own find); F3 / Shift+F3 step through the matches
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') return (e.preventDefault(), openFind());
+      // Ctrl+Alt+S splits the view, as in Word
+      if (e.ctrlKey && e.altKey && e.code === 'KeyS') return (e.preventDefault(), doc && toggleSplit());
       if (e.key === 'F3' && findOpen) return (e.preventDefault(), goHit(hitAt + (e.shiftKey ? -1 : 1)));
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -802,6 +878,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           <div className="sep" />
           <button className={placingNote ? 'on' : ''} onClick={() => setPlacingNote(!placingNote)} title={t('在页面上点击放置便签')}><Icon name="note" size={14} /> {t('便签')}</button>
           <button className={findOpen ? 'on' : ''} onClick={() => (findOpen ? setFindOpen(false) : openFind())} title={t('在这篇文献的全文中搜索（Ctrl+F）')} disabled={!doc}><Icon name="search" size={14} /> {t('搜索')}</button>
+          <button className={split ? 'on' : ''} onClick={toggleSplit} title={split ? t('取消上下分割（Ctrl+Alt+S）') : t('上下分割，同时看同一篇的两个地方（Ctrl+Alt+S）')} disabled={!doc}><Icon name="splitRows" size={14} /> {t('分割')}</button>
           {ocrRun ? (
             <span className="ocr-run">
               <span className="ocr-bar"><i style={{ width: `${Math.round(((ocrRun.done + (ocrRun.stage === 'read' ? ocrRun.pct : 0)) / ocrRun.total) * 100)}%` }} /></span>
@@ -868,7 +945,22 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
               )}
             </aside>
           )}
-          <div className="pages" ref={scrollRef} onScroll={onScroll} onMouseUp={onMouseUp}>
+          <div className="pages-split" ref={splitRef}>
+          {(split ? [0, 1] : [0]).map((pane) => (
+          <Fragment key={pane}>
+          {pane === 1 && (
+            <div className={'split-bar ' + (cur ? 'down' : 'up')} onPointerDown={dragSplit} onDoubleClick={() => closeSplit()} title={t('拖动调整上下比例，双击取消分割')}>
+              <button className="icon-btn" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={() => closeSplit()} title={t('取消分割')}><Icon name="x" size={11} /></button>
+            </div>
+          )}
+          <div
+            className={'pages' + (split && cur === pane ? ' cur' : '')}
+            ref={pane ? pane1 : pane0}
+            style={split ? { flexGrow: pane ? 1 - ratio : ratio } : undefined}
+            onPointerDownCapture={() => activate(pane)}
+            onScroll={() => onScroll(pane)}
+            onMouseUp={(e) => onMouseUp(e, pane)}
+          >
             {error && <div className="empty-big"><p>{error}</p></div>}
             {!doc && !error && <div className="empty-big"><p>{t('加载中…')}</p></div>}
             {doc &&
@@ -878,7 +970,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   doc={doc}
                   num={i + 1}
                   size={s}
-                  scale={scale}
+                  scale={scales[pane]}
                   annotations={annotations.filter((a) => a.page === i + 1)}
                   flashId={flashId}
                   placingNote={placingNote}
@@ -892,8 +984,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 />
               ))}
 
-            {sel && !showTopicPanel && (
-              <FitPop className="sel-toolbar" x={sel.x} y={sel.y} top={sel.top} scroller={scrollRef} onMouseUp={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
+            {sel?.pane === pane && !showTopicPanel && (
+              <FitPop className="sel-toolbar" x={sel.x} y={sel.y} top={sel.top} scroller={pane ? pane1 : pane0} onMouseUp={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
                 {HL_COLORS.map((c) => (
                   <span key={c} className="swatch" style={{ background: c }} title={t('高亮')} onClick={() => highlight(c)} />
                 ))}
@@ -933,13 +1025,13 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 <button onClick={() => (navigator.clipboard.writeText(sel.text), setSel(null))}>{t('复制')}</button>
               </FitPop>
             )}
-            {sel && showTopicPanel && (
-              <FitPop className="topic-pop" x={sel.x} y={sel.y} top={sel.top} scroller={scrollRef} onMouseUp={(e) => e.stopPropagation()}>
+            {sel?.pane === pane && showTopicPanel && (
+              <FitPop className="topic-pop" x={sel.x} y={sel.y} top={sel.top} scroller={pane ? pane1 : pane0} onMouseUp={(e) => e.stopPropagation()}>
                 <AddToTopic text={sel.text} onCancel={() => (setShowTopicPanel(false), setSel(null))} onDone={addSelToTopic} />
               </FitPop>
             )}
-            {activeAnn && (
-              <FitPop className="ann-pop" x={activeAnn.x} y={activeAnn.y} scroller={scrollRef} onMouseUp={(e) => e.stopPropagation()}>
+            {activeAnn?.pane === pane && (
+              <FitPop className="ann-pop" x={activeAnn.x} y={activeAnn.y} scroller={pane ? pane1 : pane0} onMouseUp={(e) => e.stopPropagation()}>
                 {activeAnn.ann.kind === 'highlight' && (
                   <div className="row gap">
                     {HL_COLORS.map((c) => (
@@ -964,6 +1056,9 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 </div>
               </FitPop>
             )}
+          </div>
+          </Fragment>
+          ))}
           </div>
           {right && (
             <aside className="reader-side right">

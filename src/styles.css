@@ -242,7 +242,16 @@ th .dot.unread { background: var(--faint); }
 .reader-toolbar .hint { margin-left: 8px; color: var(--faint); }
 .pagebox { width: 48px; text-align: center; }
 .reader-body { flex: 1; display: flex; min-height: 0; }
-.pages { flex: 1; overflow: auto; background: #f0eee9; padding: 20px 16px 48px; position: relative; }
+.pages-split { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.split-bar { flex: none; height: 14px; display: flex; align-items: center; justify-content: flex-end; padding-right: 18px; background: var(--surface); border-block: 1px solid var(--border); cursor: row-resize; touch-action: none; position: relative; }
+.split-bar::before { content: ''; position: absolute; left: 50%; top: 50%; width: 36px; height: 3px; margin: -1.5px 0 0 -18px; border-radius: 2px; background: var(--border); }
+/* the coloured edge is on the side of the half in use */
+.split-bar.up { box-shadow: inset 0 2px 0 var(--accent); }
+.split-bar.down { box-shadow: inset 0 -2px 0 var(--accent); }
+.split-bar:hover::before, .row-resizing .split-bar::before { background: var(--accent); }
+.split-bar .icon-btn { height: 12px; min-height: 0; padding: 0 6px; border: 0; }
+body.row-resizing { cursor: row-resize; user-select: none; }
+.pages { flex: 1 1 0; min-height: 0; overflow: auto; background: #f0eee9; padding: 20px 16px 48px; position: relative; }
 .pdf-page { position: relative; background: #fff; box-shadow: 0 1px 3px rgba(38, 33, 25, 0.08), 0 8px 24px rgba(38, 33, 25, 0.06); border-radius: 2px; margin: 0 auto 20px; flex-shrink: 0; }
 .pdf-page canvas { position: absolute; inset: 0; }
 .pdf-page.placing { cursor: crosshair; }
