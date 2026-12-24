@@ -142,7 +142,7 @@ const applyUi = (v: number) => document.documentElement.style.setProperty('--ui'
 applyUi(Number(localStorage.getItem('rr.ui')) || 1);
 
 export default function App() {
-  const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus, wide } = useStore();
+  const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus, wide, reading } = useStore();
   const showMenu = useMenu((s) => s.show);
   const { lang, setLang } = useLang();
   const [ui, setUi] = useState(() => Number(localStorage.getItem('rr.ui')) || 1);
@@ -236,7 +236,7 @@ export default function App() {
   const mainLabel = view.kind === 'topic' ? t('主题库') : view.kind === 'recommend' ? t('推荐文献') : view.kind === 'questions' ? (view.dataset ? t('卡片数据集') : t('卡片网络')) : t('文献库');
 
   return (
-    <div className="app">
+    <div className={'app' + (reading && activeTab !== 'main' ? ' reading' : '')}>
       <header className="topbar">
         <button
           className={'mini side-toggle' + (sideHidden ? '' : ' on')}

@@ -34,6 +34,8 @@ interface State {
   qNet: string; // research-question network shown in the question view
   wide: boolean; // card view: app sidebar hidden so the whiteboard gets the whole width
   setWide: (v: boolean) => void;
+  reading: boolean; // reader: only the pages, nothing to edit (remembered on this device)
+  setReading: (v: boolean) => void;
   setQNet: (id: string) => void;
 }
 
@@ -46,6 +48,8 @@ export const useStore = create<State>((set) => ({
   status: '',
   qNet: localStorage.getItem('rr.qNet') || 'default',
   wide: localStorage.getItem('rr.wide') === '1',
+  reading: localStorage.getItem('rr.reading') === '1',
+  setReading: (reading) => (localStorage.setItem('rr.reading', reading ? '1' : '0'), set({ reading })),
   setWide: (wide) => (localStorage.setItem('rr.wide', wide ? '1' : '0'), set({ wide })),
   setQNet: (qNet) => (localStorage.setItem('rr.qNet', qNet), set({ qNet })),
   setView: (view) => set({ view, activeTab: 'main' }),
