@@ -1208,15 +1208,20 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .tour-actions { display: flex; align-items: center; gap: 6px; }
 .tour-actions .spacer { flex: 1; }
 
-/* reading mode (iPad): only the pages; text cannot be selected, so nothing is highlighted by accident */
-.app.reading > .topbar { display: none; }
-.reader.reading .pages { padding: 4px 0 72px; touch-action: pan-x pan-y; overscroll-behavior: contain; }
-.reader.reading .pages-split { overflow: hidden; }
-.reader.reading .pdf-page { -webkit-touch-callout: none; }
-.reader.reading .pdf-page .page-num { display: none; }
-.reader.reading .textLayer { pointer-events: none; user-select: none; -webkit-user-select: none; }
-.reader.reading .find-bar { top: 12px; }
-.read-pill { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 4px; padding: 5px;
-  max-width: calc(100% - 16px); background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); white-space: nowrap; }
-.read-pill button { height: 40px; min-width: 40px; padding: 0 12px; justify-content: center; border-color: transparent; }
-.read-pill .rp-page { padding: 0 8px 0 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+/* card networks, look-only: no handles, edges or "add" rows; the whole board, cards included, is there to drag */
+.gb.viewonly, .gb.viewonly .gb-card, .gb.viewonly .gb-frame-bar, .gb.viewonly .gb-row { cursor: grab; }
+.gb.viewonly:active, .gb.viewonly:active .gb-card { cursor: grabbing; }
+.gb.viewonly .gb-handle, .gb.viewonly .gb-size, .gb.viewonly .gb-size-r, .gb.viewonly .gb-size-b, .gb.viewonly .gb-frame-size, .gb.viewonly .gb-fsize-r, .gb.viewonly .gb-fsize-b,
+.gb.viewonly .gb-frame-look, .gb.viewonly .gb-frame-del { display: none; }
+.gb.viewonly .gb-hit, .gb.viewonly .gb-tag { cursor: grab; }
+.gb.viewonly { -webkit-touch-callout: none; -webkit-user-select: none; }
+.qv-lock { flex-shrink: 0; }
+.cp-read h3 { margin: 2px 0 10px; font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.cp-read .cr-kind { font-size: 12px; font-weight: 600; }
+.cp-read .cr-rows { margin: 10px 0; padding-left: 18px; line-height: 1.6; }
+.cp-read .cr-rows li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.cp-read .cr-note { margin: 10px 0; white-space: pre-wrap; line-height: 1.65; overflow-wrap: anywhere; }
+.cp-read .cr-img { display: block; max-width: 100%; margin: 10px 0; border-radius: 6px; }
+.cp-read .cr-url { display: block; margin: 10px 0; overflow-wrap: anywhere; }
+.cp-read .field { margin-top: 14px; }
+.cp-read .cp-link-name { cursor: pointer; }

@@ -177,6 +177,7 @@ export default function GridBoard({
   onOpenPdf,
   focusNonce,
   filter,
+  viewOnly = false,
 }: {
   netId: string;
   cards: Map<string, Card>;
@@ -187,6 +188,7 @@ export default function GridBoard({
   onOpenPdf: (paperId: string, page?: number) => void;
   focusNonce: number;
   filter: string;
+  viewOnly?: boolean; // look only: drag to move around, tap a card to read it; nothing is changed
 }) {
   const showMenu = useMenu((s) => s.show);
   const types = useCardTypes((s) => s.types);
@@ -226,6 +228,15 @@ export default function GridBoard({
   const [ghost, setGhost] = useState<Pt | null>(null);
   const [editFrame, setEditFrame] = useState<string | null>(null);
   const [selFrame, setSelFrame] = useState<string | null>(null);
+  // look-only: branches opened / folded just for this look, not saved
+  const [viewFold, setViewFold] = useState<Map<string, boolean>>(() => new Map());
+  const panned = useRef(false); // the press just ended moved the board: its click is not a tap
+  useEffect(() => {
+    setViewFold(new Map());
+    if (!viewOnly) return;
+    setEditing(null), setSelLink(null), setPlacing(null), setGhost(null), setBoxMode(false), setPickMode(false), setMulti(new Set()), setEditFrame(null), setSelFrame(null);
+  }, [viewOnly, netId]);
+  const hold = (e: React.SyntheticEvent) => !viewOnly && e.stopPropagation();
 
   // ---- frames: boxes drawn around some cards, with a note; moving one moves the cards inside ----
   const frames = useMemo(() => (placed ?? []).filter((b) => b.ref.startsWith('f:')).map((b) => (frameDrag?.id === b.id ? { ...b, x: b.x + frameDrag.dx, y: b.y + frameDrag.dy } : sizeDrag?.id === b.id ? { ...b, w: sizeDrag.w, h: sizeDrag.h } : b)), [placed, frameDrag, sizeDrag]);
@@ -274,11 +285,11 @@ export default function GridBoard({
       }
       return seen;
     };
-    const folded = (placed ?? []).filter((b) => b.ref.startsWith('c:') && b.collapsed).map((b) => b.ref.slice(2));
+    const folded = (placed ?? []).filter((b) => b.ref.startsWith('c:') && ((viewOnly ? viewFold.get(b.id) : undefined) ?? b.collapsed)).map((b) => b.ref.slice(2));
     const hidden = new Set<string>();
     for (const id of folded) if (!hidden.has(id)) for (const x of under(id)) hidden.add(x);
     return { under, hidden, folded: new Set(folded) };
-  }, [placed, links, cards]);
+  }, [placed, links, cards, viewOnly, viewFold]);
 
   /** the address a card links to: its own, or for a paper's source card the paper's web address or DOI */
   const cardUrl = (c: Card): string | undefined => {
@@ -327,6 +338,7 @@ export default function GridBoard({
 
   // ---- drag a line's middle segment / a card's corner ----
   const bendDown = (e: React.PointerEvent, l: CardLink, vertical: boolean) => {
+    if (viewOnly) return;
     e.stopPropagation();
     if (e.button !== 0) return;
     setSelLink(l.id), setSelFrame(null);
@@ -346,6 +358,7 @@ export default function GridBoard({
     );
   };
   const sizeDown = (e: React.PointerEvent, b: { id: string; x: number; y: number; w: number; h: number }, recId = (b as Box).ref ?? b.id, axis: 'xy' | 'x' | 'y' = 'xy') => {
+    if (viewOnly) return;
     e.stopPropagation();
     e.preventDefault();
     const k = viewRef.current.k;
@@ -366,6 +379,7 @@ export default function GridBoard({
     );
   };
   const frameDown = (e: React.PointerEvent, id: string) => {
+    if (viewOnly) return;
     if (e.button !== 0 || (e.target as HTMLElement).closest('input, button')) return;
     e.stopPropagation();
     wrapRef.current?.focus({ preventScroll: true });
@@ -531,6 +545,7 @@ export default function GridBoard({
   // two fingers on the board: pinch to zoom, move to pan
   const pinch = useRef<{ d: number; wx: number; wy: number; k: number } | null>(null);
   const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinched = useRef(false); // this touch became a two-finger one: lifting the fingers is not a tap
   useEffect(() => {
     const el = wrapRef.current!;
     const pts = touches.current;
@@ -542,7 +557,9 @@ export default function GridBoard({
     const down = (e: PointerEvent) => {
       if (e.pointerType !== 'touch') return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) pinched.current = false;
       if (pts.size === 2) {
+        pinched.current = true;
         const n = state(), v = viewRef.current;
         pinch.current = { d: n.d || 1, wx: (n.mx - v.x) / v.k, wy: (n.my - v.y) / v.k, k: v.k }; // the world point under the fingers stays put
         setDragPos(null), setConnect(null), setMarquee(null);
@@ -574,7 +591,7 @@ export default function GridBoard({
     let moved = false;
     const mv = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId || pinch.current) return;
-      if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true;
+      if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > (e.pointerType === 'touch' ? 8 : 3)) moved = true; // a finger is never quite still
       if (moved) move(ev);
     };
     const u = (ev: PointerEvent) => {
@@ -589,6 +606,20 @@ export default function GridBoard({
   const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-end, .gb-linkbar, .gb-zoom, .gb-hit, .gb-tag');
 
   const bgDown = (e: React.PointerEvent) => {
+    if (viewOnly) {
+      // anywhere on the board, cards included: drag moves the view, a tap shows the card's details
+      const el = e.target as HTMLElement;
+      if (e.button !== 0 || el.closest('.gb-zoom, .gb-export-layer, .gb-export-hint, .gb-lightbox')) return;
+      wrapRef.current?.focus({ preventScroll: true });
+      const v0 = viewRef.current;
+      panned.current = false;
+      track(
+        e,
+        (ev) => ((panned.current = true), setView((v) => ({ ...v, x: v0.x + ev.clientX - e.clientX, y: v0.y + ev.clientY - e.clientY }))),
+        (_ev, moved) => !moved && !pinched.current && !el.closest('a, button, .gb-bullets li') && onSelect(el.closest('[data-card]')?.getAttribute('data-card') ?? null),
+      );
+      return;
+    }
     if (e.button !== 0 || isUi(e.target)) return;
     wrapRef.current?.focus({ preventScroll: true });
     if (placing) {
@@ -741,6 +772,7 @@ export default function GridBoard({
   };
 
   const cardDown = (e: React.PointerEvent, b: Box) => {
+    if (viewOnly) return;
     if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle, .gb-size')) return;
     e.stopPropagation();
     wrapRef.current?.focus({ preventScroll: true });
@@ -780,6 +812,7 @@ export default function GridBoard({
   };
 
   const handleDown = (e: React.PointerEvent, from: string, fromRow?: string, fromSide?: Side) => {
+    if (viewOnly) return;
     e.stopPropagation();
     e.preventDefault();
     const a = toWorld(e.clientX, e.clientY);
@@ -809,6 +842,7 @@ export default function GridBoard({
   // ---- drag either end of a selected line onto another card (or one of its entries) to re-point it ----
   const [endDrag, setEndDrag] = useState<string | null>(null);
   const endDown = (e: React.PointerEvent, l: CardLink, end: 'from' | 'to', fixed: Pt) => {
+    if (viewOnly) return;
     e.stopPropagation();
     e.preventDefault();
     if (e.button !== 0) return;
@@ -840,6 +874,7 @@ export default function GridBoard({
 
   // ---- drop cards from the dataset table ----
   const onDragOver = (e: React.DragEvent) => {
+    if (viewOnly) return;
     if (e.dataTransfer.types.includes(DT_CARD) || e.dataTransfer.types.includes('Files')) (e.preventDefault(), setDropHint(true));
   };
   /** a picture dropped or pasted: onto a card it becomes that card's picture, elsewhere a new card holds it */
@@ -855,6 +890,7 @@ export default function GridBoard({
   };
   const onDrop = async (e: React.DragEvent) => {
     setDropHint(false);
+    if (viewOnly) return void e.preventDefault();
     const file = firstImage(e.dataTransfer.files);
     if (file) {
       e.preventDefault();
@@ -872,6 +908,7 @@ export default function GridBoard({
   // ---- menus ----
   const toggleFold = async (b: Box) => {
     const rec = placed?.find((x) => x.id === b.ref);
+    if (viewOnly) return setViewFold((m) => new Map(m).set(b.ref, !(m.get(b.ref) ?? !!rec?.collapsed)));
     await remember('boardCards', [b.ref]);
     await db.boardCards.update(b.ref, { collapsed: rec?.collapsed ? undefined : true });
   };
@@ -951,12 +988,14 @@ export default function GridBoard({
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('textarea, input')) return;
     const mod = e.ctrlKey || e.metaKey;
+    if (viewOnly && mod) return;
     if (mod && e.key.toLowerCase() === 'z') return void (e.preventDefault(), undo());
     if (mod) return;
     if (e.key === '+' || e.key === '=') return void zoomCenter(1.2);
     if (e.key === '-' || e.key === '_') return void zoomCenter(1 / 1.2);
     if (e.key === '0') return void zoomAt(1, (wrapRef.current?.clientWidth ?? 0) / 2, (wrapRef.current?.clientHeight ?? 0) / 2);
     if (e.key === 'f' || e.key === 'F') return void fit();
+    if (viewOnly && e.key !== 'Escape') return;
     const group = [...multi].map((id) => boxes.get(id)).filter((x): x is Box => !!x);
     if (e.key.startsWith('Arrow') && group.length > 1) {
       e.preventDefault();
@@ -1128,7 +1167,7 @@ export default function GridBoard({
             <span>{c.title || <i className="gb-ph">{kindLabel(c.kind)}</i>}</span>
           )}
           {safeUrl(c.url) && !editTitle && isTitleOnly(c) && (
-            <a className="gb-url" href={safeUrl(c.url)} target="_blank" rel="noreferrer" title={c.url} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+            <a className="gb-url" href={safeUrl(c.url)} target="_blank" rel="noreferrer" title={c.url} onPointerDown={hold} onDoubleClick={(e) => e.stopPropagation()}>
               <Icon name="external" size={12} />
             </a>
           )}
@@ -1141,7 +1180,7 @@ export default function GridBoard({
         {b.bullets.length > 0 && (
           <ul className="gb-bullets">
             {b.bullets.map((l) => (
-              <li key={l.id} onPointerDown={(e) => e.stopPropagation()} onClick={() => onSelect(l.from === c.id ? l.to : l.from)} title={cards.get(l.from === c.id ? l.to : l.from)?.title}>
+              <li key={l.id} onPointerDown={hold} onClick={() => onSelect(l.from === c.id ? l.to : l.from)} title={cards.get(l.from === c.id ? l.to : l.from)?.title}>
                 {cards.get(l.from === c.id ? l.to : l.from)?.title || kindLabel(cards.get(l.from === c.id ? l.to : l.from)?.kind ?? '')}
               </li>
             ))}
@@ -1185,7 +1224,7 @@ export default function GridBoard({
             </div>
           ),
         )}
-        {c.kind !== 'topic' && !txt && !isImg(c) && (
+        {!viewOnly && c.kind !== 'topic' && !txt && !isImg(c) && (
           <div
             className="gb-row add"
             onPointerDown={(e) => e.stopPropagation()}
@@ -1196,7 +1235,7 @@ export default function GridBoard({
         )}
         {cardUrl(c) && !isTitleOnly(c) && (
           // the card's web address, under its entries and note (a source card: its paper's)
-          <a className="gb-urlline" href={cardUrl(c)} target="_blank" rel="noreferrer" title={cardUrl(c)} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <a className="gb-urlline" href={cardUrl(c)} target="_blank" rel="noreferrer" title={cardUrl(c)} onPointerDown={hold} onDoubleClick={(e) => e.stopPropagation()}>
             <Icon name="external" size={11} />
             <span>{shortUrl(cardUrl(c)!)}</span>
           </a>
@@ -1217,11 +1256,14 @@ export default function GridBoard({
     <div
       ref={wrapRef}
       data-tour="board"
-      className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '') + (sizeKey ? ' sizing' : '')}
+      className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '') + (sizeKey && !viewOnly ? ' sizing' : '') + (viewOnly ? ' viewonly' : '')}
       onPointerMove={placing ? (e) => setGhost(isUi(e.target) ? null : toWorld(e.clientX, e.clientY)) : undefined}
       onPointerLeave={placing ? () => setGhost(null) : undefined}
       tabIndex={0}
       onPointerDown={bgDown}
+      onDoubleClickCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('.gb-img') && e.stopPropagation() : undefined}
+      onContextMenuCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('a') && (e.preventDefault(), e.stopPropagation()) : undefined}
+      onClickCapture={viewOnly ? (e) => (panned.current || pinched.current) && !(e.target as HTMLElement).closest('.gb-zoom, .gb-export-hint, .gb-lightbox') && (e.preventDefault(), e.stopPropagation()) : undefined}
       onDoubleClick={bgDouble}
       onKeyDown={onKey}
       onDragOver={onDragOver}
@@ -1229,7 +1271,7 @@ export default function GridBoard({
       onDrop={onDrop}
       onPaste={(e) => {
         const tag = (e.target as HTMLElement).tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (viewOnly || tag === 'INPUT' || tag === 'TEXTAREA') return;
         const file = firstImage(e.clipboardData?.files);
         if (!file) return;
         e.preventDefault();
@@ -1319,7 +1361,7 @@ export default function GridBoard({
         {marquee && <div className="gb-marquee" style={{ left: Math.min(marquee.a.x, marquee.b.x), top: Math.min(marquee.a.y, marquee.b.y), width: Math.abs(marquee.a.x - marquee.b.x), height: Math.abs(marquee.a.y - marquee.b.y) }} />}
       </div>
 
-      <div className="gb-tools" data-tour="board-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      {!viewOnly && <div className="gb-tools" data-tour="board-tools" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         {types.map((ty) => (
           <button key={ty.id} className={'k-' + ty.id + (placing === ty.id ? ' on' : '')} style={{ ['--tc' as string]: ty.color }} title={t('点这里，再点白板上的位置放下「{k}」卡片（Esc 取消）；也可以双击空白处', { k: ty.name })} onClick={() => (setPlacing(placing === ty.id ? null : ty.id), setGhost(null), setBoxMode(false), setPickMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
             <i />＋<span className="gb-tname"> {ty.name}</span>
@@ -1327,7 +1369,7 @@ export default function GridBoard({
         ))}
         <button className={pickMode ? 'on' : ''} title={t('框选几张卡片一起移动（也可以按住 Shift 拖动或点卡片）')} onClick={() => (setPickMode(!pickMode), setBoxMode(false), setPlacing(null))}>⬚<span className="gb-tname"> {t('多选')}</span></button>
         <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框')} onClick={() => (setBoxMode(!boxMode), setPickMode(false))}>▭<span className="gb-tname"> {t('框选注释')}</span></button>
-      </div>
+      </div>}
       <div className="gb-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
         <span>{Math.round(view.k * 100)}%</span>
@@ -1336,7 +1378,7 @@ export default function GridBoard({
         <button className={'mini' + (exportSel ? ' on' : '')} title={t('导出图片：框选一块区域，保存为白底高清 PNG')} onClick={() => (setExportSel(!exportSel), setPlacing(null), setBoxMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
           <Icon name="download" size={14} />
         </button>
-        <button className="mini" data-tour="board-help" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>
+        {!viewOnly && <button className="mini" data-tour="board-help" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>}
       </div>
       {exportSel && <div className="gb-export-layer" onPointerDown={exportDown} onDoubleClick={(e) => e.stopPropagation()} />}
       {exportSel && (
@@ -1347,7 +1389,7 @@ export default function GridBoard({
         </div>
       )}
       {placing && <div className="gb-place-hint">{t('点击白板放下「{k}」卡片 · Esc 取消', { k: kindLabel(placing) })}</div>}
-      {placed && !boxes.size && <div className="gb-empty">{t('用左上角的按钮或双击空白处新建卡片，也可以从右侧卡片库把卡片拖进来')}</div>}
+      {placed && !boxes.size && !viewOnly && <div className="gb-empty">{t('用左上角的按钮或双击空白处新建卡片，也可以从右侧卡片库把卡片拖进来')}</div>}
     </div>
   );
 }

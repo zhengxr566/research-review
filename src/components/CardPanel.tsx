@@ -266,3 +266,62 @@ export default function CardPanel({
     </div>
   );
 }
+
+/** a card's content for reading only (card networks in look-only mode): nothing here can be changed */
+export function CardReader({ card: c, cards, links, paperMap, onSelect, onOpenPdf }: {
+  card: Card;
+  cards: Map<string, Card>;
+  links: CardLink[];
+  paperMap: Map<string, Paper>;
+  onSelect: (id: string) => void;
+  onOpenPdf: (paperId: string, page?: number) => void;
+}) {
+  const color = useCardTypes((s) => s.types).find((x) => x.id === c.kind)?.color;
+  const p = c.paperId ? paperMap.get(c.paperId) : undefined;
+  const img = useLiveQuery(() => (c.asImage && c.image ? db.cardImages.get(c.image.id) : undefined), [c.asImage, c.image?.id]);
+  const inc = links.filter((l) => l.to === c.id && cards.has(l.from));
+  const outg = links.filter((l) => l.from === c.id && cards.has(l.to));
+  const url = [c.url, p?.url, p?.doi ? 'https://doi.org/' + p.doi : ''].find((u) => u && /^https?:\/\//i.test(u));
+  const pdfOf = (rowId: string) => (c.kind === 'source' ? c : inc.filter((l) => l.toRow === rowId).map((l) => cards.get(l.from)).find((x) => x?.paperId))?.paperId;
+  const linkRow = (l: CardLink, other: string, sign: string) => (
+    <div key={l.id} className={'cp-link ' + (cards.get(other)?.kind ?? '') + (l.tone === 'refutes' ? ' refutes' : '')}>
+      <span className="cp-link-name" onClick={() => onSelect(other)}>{sign} {cards.get(other)?.title || kindLabel(cards.get(other)?.kind ?? '')}</span>
+      {l.label && <span className="cp-link-label">{l.label}</span>}
+    </div>
+  );
+  return (
+    <div className="qv-panel-body cp cp-read">
+      <div className="cr-kind" style={{ color }}>{kindLabel(c.kind)}</div>
+      <h3>{c.title || t('（无标题）')}</h3>
+      {p && (
+        <div className="cp-paper">
+          <b>{paperLabel(p)}</b> {p.title}
+          {p.journal && <div className="muted small">{p.journal}</div>}
+          {p.hasFile && <div className="row gap" style={{ marginTop: 6 }}><button className="primary" onClick={() => onOpenPdf(p.id)}>{t('阅读 PDF')}</button></div>}
+        </div>
+      )}
+      {img && <img className="cr-img" src={img.data} alt="" />}
+      {c.rows.some((r) => r.text) && (
+        <ul className="cr-rows">
+          {c.rows.filter((r) => r.text).map((r) => {
+            const pid = r.page ? pdfOf(r.id) : undefined;
+            return (
+              <li key={r.id}>
+                {r.text} {r.page ? pid && paperMap.get(pid)?.hasFile ? <button className="link-btn small" onClick={() => onOpenPdf(pid, r.page)}>p.{r.page}</button> : <span className="muted small">p.{r.page}</span> : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {c.note && <div className="cr-note">{c.note}</div>}
+      {url && <a className="cr-url" href={url} target="_blank" rel="noreferrer"><Icon name="external" size={12} /> {url}</a>}
+      {inc.length + outg.length > 0 && (
+        <div className="field">
+          <span>{t('连线')}</span>
+          {inc.map((l) => linkRow(l, l.from, '←'))}
+          {outg.map((l) => linkRow(l, l.to, '→'))}
+        </div>
+      )}
+    </div>
+  );
+}

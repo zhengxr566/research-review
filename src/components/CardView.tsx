@@ -8,7 +8,7 @@ import { createSampleNet } from '../lib/sampleNet';
 import { useMenu, useStore } from '../store';
 import GridBoard from './GridBoard';
 import CardTable, { LayoutSwitch, useCardLayout } from './CardTable';
-import CardPanel from './CardPanel';
+import CardPanel, { CardReader } from './CardPanel';
 import PanelResizer from './PanelResizer';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -21,6 +21,8 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   const setStatus = useStore((s) => s.setStatus);
   const wide = useStore((s) => s.wide);
   const setWide = useStore((s) => s.setWide);
+  const viewOnly = useStore((s) => s.boardView);
+  const setBoardView = useStore((s) => s.setBoardView);
   const showMenu = useMenu((s) => s.show);
   const allCards = useLiveQuery(() => db.cards.toArray(), []) ?? [];
   const types = useCardTypes((s) => s.types);
@@ -148,8 +150,12 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
             <h2 className="qv-title" title={t('卡片网络')}>
               <Icon name="network" size={17} />
               <span>{curNet?.name ?? t('卡片网络')}</span>
-              <button className="mini" title={t('重命名、新建或删除网络')} onClick={netMenu}><Icon name="chevronDown" size={14} /></button>
+              {!viewOnly && <button className="mini" title={t('重命名、新建或删除网络')} onClick={netMenu}><Icon name="chevronDown" size={14} /></button>}
             </h2>
+            <span className="seg small qv-lock">
+              <button className={viewOnly ? '' : 'on'} onClick={() => setBoardView(false)}><Icon name="pen" size={13} /> {t('编辑')}</button>
+              <button className={viewOnly ? 'on' : ''} onClick={() => setBoardView(true)} title={t('仅查看：可以移动、缩放和点开卡片，但不会改动任何内容（适合 iPad）')}><Icon name="book" size={13} /> {t('仅查看')}</button>
+            </span>
             <span className="muted small qv-count">{t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
             <div className="spacer" />
             <button className={'qv-max' + (wide ? ' on' : '')} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
@@ -164,12 +170,12 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
             >
               {t('复制大纲')}
             </button>
-            <button className={dockOpen && tab === 'lib' ? 'on' : ''} title={t('在右侧打开卡片库，把卡片拖到白板上')} onClick={() => (dockOpen && tab === 'lib' ? setDockOpen(false) : showTab('lib'))}>
+            {!viewOnly && <button className={dockOpen && tab === 'lib' ? 'on' : ''} title={t('在右侧打开卡片库，把卡片拖到白板上')} onClick={() => (dockOpen && tab === 'lib' ? setDockOpen(false) : showTab('lib'))}>
               <Icon name="table" size={13} /> {t('卡片库')}
-            </button>
+            </button>}
           </div>
           <div className="qv-body board">
-            <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={pickOnBoard} onOpenPdf={openPdf} focusNonce={focusNonce} filter={filter} />
+            <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={pickOnBoard} onOpenPdf={openPdf} focusNonce={focusNonce} filter={viewOnly ? '' : filter} viewOnly={viewOnly} />
           </div>
         </div>
         {!dockOpen && (
@@ -181,12 +187,18 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
           <aside className={'cv-dock' + (pinned ? ' pinned' : '')}>
             <PanelResizer storageKey="rr.w.dock" edge="left" min={200} max={900} />
             <div className="cv-dock-tabs">
-              <button className={tab === 'lib' ? 'on' : ''} onClick={() => showTab('lib')}>{t('卡片库')}</button>
-              <button className={tab === 'detail' ? 'on' : ''} onClick={() => showTab('detail')}>{t('卡片详情')}</button>
+              {!viewOnly && <button className={tab === 'lib' ? 'on' : ''} onClick={() => showTab('lib')}>{t('卡片库')}</button>}
+              <button className={tab === 'detail' || viewOnly ? 'on' : ''} onClick={() => showTab('detail')}>{t('卡片详情')}</button>
               <div className="spacer" />
               <button className="mini" title={t('关闭')} onClick={() => setDockOpen(false)}>✕</button>
             </div>
-            {tab === 'lib' ? (
+            {viewOnly ? (
+              sel ? (
+                <CardReader key={sel.id} card={sel} cards={cards} links={links} paperMap={paperMap} onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))} onOpenPdf={openPdf} />
+              ) : (
+                <div className="details-empty">{t('仅查看模式：点卡片在这里阅读内容；拖动移动，双指缩放。要修改请切换到「编辑」。')}</div>
+              )
+            ) : tab === 'lib' ? (
               <div className="cv-lib">
                 <div className="cv-lib-bar">
                   <span className="seg small">

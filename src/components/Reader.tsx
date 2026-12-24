@@ -311,9 +311,6 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const ocrBusy = useRef(false); // this reader is running a recognition
   const jump = useStore((s) => s.jump);
   const setStatus = useStore((s) => s.setStatus);
-  const reading = useStore((s) => s.reading);
-  const setReading = useStore((s) => s.setReading);
-  const [pill, setPill] = useState(true); // reading mode: the small control at the bottom (a tap on the page hides / shows it)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [error, setError] = useState('');
@@ -397,9 +394,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     };
   }, [paperId]);
 
-  useEffect(() => {
-    if (!reading && !beforeRead.current) localStorage.setItem('rr.scale', String(scales[0]));
-  }, [scales, reading]);
+  useEffect(() => localStorage.setItem('rr.scale', String(scales[0])), [scales]);
 
   // text recognition (OCR) for scanned pages
   const startOcr = async (pages: number[]) => {
@@ -510,126 +505,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jump?.nonce, doc, sizes.length]);
 
-  // ---- reading mode: only the pages, fitted to the width; nothing can be selected or changed ----
-  const beforeRead = useRef<number[] | null>(null); // the zoom to go back to
-  const fitOn = useRef(false); // follow the width (turning the iPad) until zoomed by hand
-  /** the spot of a page shown at (ox, oy) in a half, to be put back there after a zoom */
-  type Anchor = { pane: number; page: string; fx: number; fy: number; ox: number; oy: number };
-  const anchors = useRef<Anchor[]>([]);
-  const anchorAt = (pane: number, ox: number, oy: number): Anchor | null => {
-    const el = (pane ? pane1 : pane0).current;
-    if (!el) return null;
-    const list = [...el.querySelectorAll<HTMLElement>('[data-page]')];
-    const pg = list.find((p) => p.offsetTop + p.offsetHeight > el.scrollTop + oy) ?? list[list.length - 1];
-    if (!pg) return null;
-    return { pane, page: pg.dataset.page!, ox, oy, fx: (el.scrollLeft + ox - pg.offsetLeft) / pg.offsetWidth, fy: (el.scrollTop + oy - pg.offsetTop) / pg.offsetHeight };
-  };
-  const rescale = (next: number[], at?: Anchor | null) => {
-    if (next.every((v, i) => v === scaleNow.current[i])) return;
-    const mid = (i: number) => anchorAt(i, ((i ? pane1 : pane0).current?.clientWidth ?? 0) / 2, 0);
-    anchors.current = [0, 1].map((i) => (at?.pane === i ? at : mid(i))).filter((a): a is Anchor => !!a);
-    setScales(next);
-  };
-  useLayoutEffect(() => {
-    for (const a of anchors.current) {
-      const el = (a.pane ? pane1 : pane0).current;
-      const pg = el?.querySelector<HTMLElement>(`[data-page="${a.page}"]`);
-      if (!el || !pg) continue;
-      el.scrollTop = pg.offsetTop + a.fy * pg.offsetHeight - a.oy;
-      el.scrollLeft = pg.offsetLeft + a.fx * pg.offsetWidth - a.ox;
-    }
-    anchors.current = [];
-  }, [scales]);
-  const refit = () => {
-    const w = pane0.current?.clientWidth;
-    if (!w || !sizes[0]) return;
-    const v = Math.min(2.2, Math.max(0.4, Math.floor(((w - 8) / sizes[0].w) * 100) / 100));
-    fitOn.current = true;
-    rescale([v, v]);
-  };
-  const readZoom = (k: number) => {
-    fitOn.current = false;
-    const i = curRef.current;
-    const v = Math.min(4, Math.max(0.4, Math.round(scaleNow.current[i] * k * 100) / 100));
-    rescale(scaleNow.current.map((x, j) => (j === i ? v : x)));
-  };
-  useLayoutEffect(() => {
-    if (!active || !doc || !sizes.length) return;
-    if (!reading) {
-      if (beforeRead.current) rescale(beforeRead.current);
-      beforeRead.current = null;
-      fitOn.current = false;
-      return;
-    }
-    if (!beforeRead.current) {
-      beforeRead.current = scaleNow.current;
-      setSel(null);
-      setShowTopicPanel(false);
-      setActiveAnn(null);
-      setPlacingNote(false);
-      setFindOpen(false);
-      setOcrMenu(null);
-      setPill(true);
-      window.getSelection()?.removeAllRanges();
-      refit();
-    }
-    const ro = new ResizeObserver(() => fitOn.current && refit());
-    if (splitRef.current) ro.observe(splitRef.current);
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reading, active, doc, sizes.length]);
-  // two fingers zoom the page (only the PDF, not the whole screen): stretched while they move, drawn sharp when lifted
-  useEffect(() => {
-    const box = splitRef.current;
-    if (!reading || !active || !box) return;
-    let g: { el: HTMLDivElement; pane: number; d0: number; k: number; at: Anchor | null } | null = null;
-    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const start = (e: TouchEvent) => {
-      if (e.touches.length !== 2 || g) return;
-      const pane = pane1.current?.contains(e.target as Node) ? 1 : 0;
-      const el = (pane ? pane1 : pane0).current;
-      if (!el?.contains(e.target as Node)) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      const ox = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
-      const oy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
-      g = { el, pane, d0: Math.max(20, dist(e.touches)), k: 1, at: anchorAt(pane, ox, oy) };
-      el.style.transformOrigin = `${ox}px ${oy}px`;
-    };
-    const move = (e: TouchEvent) => {
-      if (!g || e.touches.length < 2) return;
-      e.preventDefault();
-      const was = scaleNow.current[g.pane];
-      g.k = Math.min(4 / was, Math.max(0.4 / was, dist(e.touches) / g.d0));
-      g.el.style.transform = `scale(${g.k})`;
-    };
-    const end = (e: TouchEvent) => {
-      if (!g || (e.type === 'touchend' && e.touches.length >= 2)) return;
-      const { el, pane, k, at } = g;
-      g = null;
-      el.style.transform = '';
-      el.style.transformOrigin = '';
-      if (Math.abs(k - 1) < 0.02) return;
-      fitOn.current = false;
-      const v = Math.round(scaleNow.current[pane] * k * 100) / 100;
-      rescale(scaleNow.current.map((x, j) => (j === pane ? v : x)), at);
-    };
-    box.addEventListener('touchstart', start, { passive: false });
-    box.addEventListener('touchmove', move, { passive: false });
-    box.addEventListener('touchend', end);
-    box.addEventListener('touchcancel', end);
-    return () => {
-      if (g) g.el.style.transform = '';
-      box.removeEventListener('touchstart', start);
-      box.removeEventListener('touchmove', move);
-      box.removeEventListener('touchend', end);
-      box.removeEventListener('touchcancel', end);
-    };
-  }, [reading, active, doc]);
-
   // keep scroll position (relative) on zoom
   const zoom = (ns: number) => {
-    fitOn.current = false;
     const el = scrollRef.current;
     const ratio = el ? el.scrollTop / Math.max(1, el.scrollHeight) : 0;
     setScale(Math.min(4, Math.max(0.4, Math.round(ns * 100) / 100)));
@@ -657,7 +534,6 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       const ns = Math.min(4, Math.max(0.4, Math.round(was * Math.exp(-dy * 0.0015) * 100) / 100));
       if (ns === was) return;
-      fitOn.current = false;
       const r = el.getBoundingClientRect();
       const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
       const ox = inside ? e.clientX - r.left : el.clientWidth / 2;
@@ -750,7 +626,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     if (showTopicPanel || placingNote) return;
     const sc = (pane ? pane1 : pane0).current!;
     const s = window.getSelection();
-    if (!reading && s && !s.isCollapsed && s.rangeCount) {
+    if (s && !s.isCollapsed && s.rangeCount) {
       const range = s.getRangeAt(0);
       if (!sc.contains(range.commonAncestorContainer)) return; // dragged from one half into the other
       const startEl = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest<HTMLElement>('[data-page]');
@@ -790,11 +666,6 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           : a.rects.some((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h)),
     );
     const host = sc.getBoundingClientRect();
-    if (reading) {
-      // a note can be read (not changed); any other tap hides / shows the control
-      if (hit && (hit.note || topicNamesFor(hit).length)) return setActiveAnn({ ann: hit, x: e.clientX - host.left + sc.scrollLeft, y: e.clientY - host.top + sc.scrollTop, pane });
-      return activeAnn ? setActiveAnn(null) : setPill((v) => !v);
-    }
     setSel(null);
     setActiveAnn(hit ? { ann: hit, x: e.clientX - host.left + sc.scrollLeft, y: e.clientY - host.top + sc.scrollTop, pane } : null);
   };
@@ -842,7 +713,6 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       if (e.key === 'F3' && findOpen) return (e.preventDefault(), goHit(hitAt + (e.shiftKey ? -1 : 1)));
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.key === 'Escape' && reading && !activeAnn) return setReading(false);
       if (e.key === 'Escape') (setSel(null), setShowTopicPanel(false), setActiveAnn(null), setPlacingNote(false));
     };
     window.addEventListener('keydown', h);
@@ -966,7 +836,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   );
 
   return (
-    <div className={'reader' + (reading ? ' reading' : '')} ref={rootRef} style={{ display: active ? 'flex' : 'none' }}>
+    <div className="reader" ref={rootRef} style={{ display: active ? 'flex' : 'none' }}>
       {ocrMenu && (
         <>
           <div className="ocr-shade" onMouseDown={() => setOcrMenu(null)} />
@@ -988,9 +858,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         </>
       )}
       <div className="reader-main">
-        {!reading && <div className="reader-toolbar">
+        <div className="reader-toolbar">
           <button className={'icon-btn' + (left ? ' on' : '')} onClick={() => setLeft(left ? null : 'library')} title={left ? t('收起左栏') : t('展开左栏')}><Icon name="sidebarLeft" size={15} /></button>
-          <button onClick={() => setReading(true)} title={t('仅阅读：只显示页面，不会误选文字或改动批注（适合 iPad）')} disabled={!doc}><Icon name="book" size={14} /> {t('仅阅读')}</button>
           <div className="sep" />
           <button className="icon-btn" onClick={() => zoom(scale - 0.1)}><Icon name="minus" size={14} /></button>
           <span className="zoomv">{Math.round(scale * 100)}%</span>
@@ -1039,16 +908,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           <div className="spacer" />
           <button className="icon-btn" onClick={() => paper && downloadPdfs([paper])} title={t('下载 PDF')} disabled={!paper}><Icon name="download" size={15} /></button>
           <button className={'icon-btn' + (right ? ' on' : '')} onClick={() => setRight(right ? null : 'annotations')} title={right ? t('收起右栏') : t('展开右栏')}><Icon name="sidebarRight" size={15} /></button>
-        </div>}
-        {reading && (pill || !doc) && (
-          <div className="read-pill">
-            <span className="rp-page">{page} / {sizes.length || '–'}</span>
-            <button onClick={() => readZoom(1 / 1.15)} aria-label={t('缩小')} title={t('缩小')}><Icon name="minus" size={16} /></button>
-            <button onClick={() => readZoom(1.15)} aria-label={t('放大')} title={t('放大')}><Icon name="plus" size={16} /></button>
-            <button onClick={refit}>{t('适应宽度')}</button>
-            <button className="primary" onClick={() => setReading(false)}>{t('结束阅读模式')}</button>
-          </div>
-        )}
+        </div>
         {findOpen && (
           <div className="find-bar">
             <Icon name="search" size={14} />
@@ -1071,7 +931,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           </div>
         )}
         <div className="reader-body">
-          {left && !reading && (
+          {left && (
             <aside className="reader-side left">
               <PanelResizer storageKey="rr.w.readerLeft" edge="right" min={200} max={520} />
               <div className="seg side-tabs">
@@ -1172,7 +1032,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
             )}
             {activeAnn?.pane === pane && (
               <FitPop className="ann-pop" x={activeAnn.x} y={activeAnn.y} scroller={pane ? pane1 : pane0} onMouseUp={(e) => e.stopPropagation()}>
-                {!reading && activeAnn.ann.kind === 'highlight' && (
+                {activeAnn.ann.kind === 'highlight' && (
                   <div className="row gap">
                     {HL_COLORS.map((c) => (
                       <span key={c} className="swatch" style={{ background: c }} onClick={() => (db.annotations.update(activeAnn.ann.id, { color: c }), setActiveAnn(null))} />
@@ -1181,7 +1041,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 )}
                 {activeAnn.ann.note && <div className="ann-note">{activeAnn.ann.note}</div>}
                 {topicNamesFor(activeAnn.ann).length > 0 && <div className="small muted">{t('主题库：')}{topicNamesFor(activeAnn.ann).join(t('、'))}</div>}
-                {!reading && <div className="row gap">
+                <div className="row gap">
                   <button
                     onClick={async () => {
                       const a = activeAnn.ann;
@@ -1193,14 +1053,14 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                     {t('编辑批注')}
                   </button>
                   <button className="danger" onClick={() => (deleteAnnotation(activeAnn.ann.id), setActiveAnn(null))}>{t('删除')}</button>
-                </div>}
+                </div>
               </FitPop>
             )}
           </div>
           </Fragment>
           ))}
           </div>
-          {right && !reading && (
+          {right && (
             <aside className="reader-side right">
               <PanelResizer storageKey="rr.w.readerRight" edge="left" min={260} max={720} />
               <div className="seg side-tabs">
