@@ -10,6 +10,9 @@ import GridBoard from './GridBoard';
 import CardTable, { LayoutSwitch, useCardLayout } from './CardTable';
 import CardPanel, { CardReader } from './CardPanel';
 import PanelResizer from './PanelResizer';
+import MapBoard from './MapBoard';
+import RegionPanel, { CardRegions } from './RegionPanel';
+import { mapMarkdown, placeInRegion, useBaseMap } from '../lib/maps';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -40,6 +43,12 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   const cards = useMemo(() => new Map(allCards.map((c) => [c.id, c])), [allCards]);
   const paperMap = useMemo(() => new Map(papers.map((p) => [p.id, p])), [papers]);
   const onBoard = useMemo(() => new Set(placedAll.filter((b) => b.netId === netId && b.ref.startsWith('c:')).map((b) => b.ref.slice(2))), [placedAll, netId]);
+  // map networks: the base map, the region picked on it, and the regions each card belongs to
+  const mapKind = dataset ? undefined : curNet?.map;
+  const baseMap = useBaseMap(mapKind);
+  const [region, setRegion] = useState<string | null>(null);
+  const [linkFrom, setLinkFrom] = useState<string | null>(null); // drawing a line: the region it starts from
+  const regionsOf = useMemo(() => new Map(placedAll.filter((b) => b.netId === netId && b.ref.startsWith('c:')).map((b) => [b.ref.slice(2), b.regions ?? []])), [placedAll, netId]);
   const boardNames = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const b of placedAll) {
@@ -84,6 +93,13 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
     setFocusNonce(Date.now());
   }, [focus, nonce]);
 
+  useEffect(() => (setRegion(null), setLinkFrom(null)), [netId]);
+  useEffect(() => {
+    // a card opened from elsewhere (sidebar, connections): its region becomes the current one
+    const rs = mapKind && selected ? regionsOf.get(selected) : undefined;
+    if (rs?.length && !(region && rs.includes(region))) setRegion(rs[0]);
+  }, [mapKind, selected, focusNonce, regionsOf]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // table rows: this board's cards (in board order) or the whole dataset
   const yOf = useMemo(() => new Map(placedAll.filter((b) => b.netId === netId).map((b) => [b.ref.slice(2), b.y])), [placedAll, netId]);
   const f = filter.trim().toLowerCase();
@@ -93,17 +109,32 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
     .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (showAll ? b.updatedAt - a.updatedAt : (yOf.get(a.id) ?? 0) - (yOf.get(b.id) ?? 0)));
 
   const boardVisible = mode !== 'table';
+  /** on a map a card needs a region: says so when none is picked */
+  const needRegion = () => {
+    if (!mapKind || region) return false;
+    setStatus(t('请先在地图上点一个区域'));
+    setTimeout(() => setStatus(''), 2500);
+    return true;
+  };
   const place = async (id: string) => {
     const c = cards.get(id);
     if (!c) return;
+    if (mapKind) {
+      if (needRegion()) return;
+      await placeInRegion(netId, id, region!);
+      setSelected(id);
+      return;
+    }
     const s = await freeSpot(netId, c.kind);
     await placeCard(netId, id, s.x, s.y);
     setSelected(id);
     setFocusNonce(Date.now());
   };
   const newCard = async (kind: CardKind) => {
+    if (needRegion()) return;
     const id = await createCard(kind);
-    if (!dataset) await place(id);
+    if (mapKind) await placeInRegion(netId, id, region!);
+    else if (!dataset) await place(id);
     setSelected(id);
     setPanelHidden(false);
     if (!dataset) showTab('detail');
@@ -148,7 +179,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
         <div className="qv-main">
           <div className="toolbar">
             <h2 className="qv-title" title={t('卡片网络')}>
-              <Icon name="network" size={17} />
+              <Icon name={mapKind ? 'globe' : 'network'} size={17} />
               <span>{curNet?.name ?? t('卡片网络')}</span>
               {!viewOnly && <button className="mini" title={t('重命名、新建或删除网络')} onClick={netMenu}><Icon name="chevronDown" size={14} /></button>}
             </h2>
@@ -161,9 +192,9 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
             <button className={'qv-max' + (wide ? ' on' : '')} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
             <button
               className="qv-copy"
-              title={t('复制为 Markdown：主题 → 卡片 → 条目，附文献引用')}
+              title={mapKind ? t('复制为 Markdown：区域 → 卡片 → 条目，附文献引用') : t('复制为 Markdown：主题 → 卡片 → 条目，附文献引用')}
               onClick={async () => {
-                await navigator.clipboard.writeText(await boardMarkdown(netId));
+                await navigator.clipboard.writeText(await (mapKind ? mapMarkdown(netId) : boardMarkdown(netId)));
                 setStatus(t('已复制大纲（Markdown）'));
                 setTimeout(() => setStatus(''), 2000);
               }}
@@ -175,7 +206,29 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
             </button>}
           </div>
           <div className="qv-body board">
-            <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={pickOnBoard} onOpenPdf={openPdf} focusNonce={focusNonce} filter={viewOnly ? '' : filter} viewOnly={viewOnly} />
+            {mapKind && curNet ? (
+              <MapBoard
+                key={netId}
+                net={curNet}
+                map={baseMap}
+                cards={cards}
+                links={links}
+                regionsOf={regionsOf}
+                region={region}
+                selected={selected}
+                focusNonce={focusNonce}
+                linkFrom={viewOnly ? null : linkFrom}
+                onLinkFrom={setLinkFrom}
+                onPickRegion={(id) => {
+                  setRegion(id);
+                  setSelected(null);
+                  if (id !== null) showTab('detail');
+                  else if (matchMedia('(max-width: 560px)').matches) setDockOpenState(false); // as on the whiteboard: tapping beside the drawer closes it
+                }}
+                onPickCard={(id, r) => (setRegion(r), pickOnBoard(id))}
+                viewOnly={viewOnly}
+              />
+            ) : <GridBoard netId={netId} cards={cards} links={links} paperMap={paperMap} selected={selected} onSelect={pickOnBoard} onOpenPdf={openPdf} focusNonce={focusNonce} filter={viewOnly ? '' : filter} viewOnly={viewOnly} />}
           </div>
         </div>
         {!dockOpen && (
@@ -192,7 +245,12 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
               <div className="spacer" />
               <button className="mini" title={t('关闭')} onClick={() => setDockOpen(false)}>✕</button>
             </div>
-            {viewOnly ? (
+            {mapKind && sel && (tab === 'detail' || viewOnly) && baseMap && (
+              <CardRegions netId={netId} map={baseMap} cardId={sel.id} regions={regionsOf.get(sel.id)} onOpen={(id) => (setRegion(id), setSelected(null))} viewOnly={viewOnly} />
+            )}
+            {mapKind && !sel && region !== null && curNet && (tab === 'detail' || viewOnly) ? (
+              <RegionPanel key={region} net={curNet} map={baseMap} region={region} cards={cards} regionsOf={regionsOf} onPickCard={setSelected} onNewCard={newCard} onLibrary={() => (setScopeAll(true), showTab('lib'))} onDrawLine={() => setLinkFrom(region)} onPickRegion={setRegion} viewOnly={viewOnly} />
+            ) : viewOnly ? (
               sel ? (
                 <CardReader key={sel.id} card={sel} cards={cards} links={links} paperMap={paperMap} onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))} onOpenPdf={openPdf} />
               ) : (
@@ -215,13 +273,13 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
                   <div className="spacer" />
                   <LayoutSwitch value={libLayout} onChange={setLibLayout} />
                 </div>
-                <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={onBoard} boardNames={boardNames} selected={selected} onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))} onPlace={place} onOpen={(id) => (setSelected(id), showTab('detail'))} compact grid={libLayout === 'grid'} />
-                <div className="muted small cv-lib-hint">{libLayout === 'grid' ? t('把卡片拖到白板上即可放入；双击查看详情') : t('把行拖到白板上即可放入；双击行查看详情')}</div>
+                <CardTable rows={rows} cards={cards} links={links} paperMap={paperMap} onBoard={onBoard} boardNames={boardNames} selected={selected} onSelect={(id) => (setSelected(id), setFocusNonce(Date.now()))} onPlace={place} placeLabel={mapKind ? (region ? t('放到所选区域') : t('放到地图')) : undefined} offHint={mapKind ? t('不在这张地图上：拖到地图的一个区域') : undefined} onOpen={(id) => (setSelected(id), showTab('detail'))} compact grid={libLayout === 'grid'} />
+                <div className="muted small cv-lib-hint">{mapKind ? t('把卡片拖到地图的一个区域即可放入；双击查看详情') : libLayout === 'grid' ? t('把卡片拖到白板上即可放入；双击查看详情') : t('把行拖到白板上即可放入；双击行查看详情')}</div>
               </div>
             ) : sel ? (
               panelFor(sel)
             ) : (
-              <div className="details-empty">{t('点白板上的卡片，在这里编辑。双击空白处新建卡片，拖动卡片边上的圆点连线；按住 Shift 拖动或点卡片可以多选，一起移动。')}</div>
+              <div className="details-empty">{mapKind ? t('点地图上的一个区域，在这里给它添加卡片、选颜色、画连线。') : t('点白板上的卡片，在这里编辑。双击空白处新建卡片，拖动卡片边上的圆点连线；按住 Shift 拖动或点卡片可以多选，一起移动。')}</div>
             )}
           </aside>
         )}

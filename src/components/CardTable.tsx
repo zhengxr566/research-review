@@ -17,6 +17,8 @@ export default function CardTable({
   selected,
   onSelect,
   onPlace,
+  placeLabel = t('放到白板'),
+  offHint = t('不在当前白板上：拖到右边白板，或点「放到白板」'),
   onOpen,
   compact,
   grid,
@@ -30,6 +32,8 @@ export default function CardTable({
   selected: string | null;
   onSelect: (id: string | null) => void;
   onPlace?: (id: string) => void;
+  placeLabel?: string; // map networks: names the region instead of the whiteboard
+  offHint?: string;
   onOpen?: (id: string) => void;
   compact?: boolean; // narrow pane beside the board: fewer columns
   grid?: boolean; // cards as tiles instead of table rows
@@ -62,7 +66,7 @@ export default function CardTable({
                 onDragStart={(e) => (e.dataTransfer.setData(DT_CARD, c.id), (e.dataTransfer.effectAllowed = 'copy'))}
                 onClick={(e) => (e.stopPropagation(), onSelect(c.id))}
                 onDoubleClick={() => onOpen?.(c.id)}
-                title={off ? t('不在当前白板上：拖到右边白板，或点「放到白板」') : undefined}
+                title={off ? offHint : undefined}
               >
                 <div className="cg-head">
                   <span className="cg-kind">{kindLabel(c.kind)}</span>
@@ -79,7 +83,7 @@ export default function CardTable({
                 {!c.rows.length && c.note && <div className="cg-note">{c.note}</div>}
                 <div className="cg-foot">
                   {!compact && <span>{(boardNames.get(c.id) ?? []).join('、')}</span>}
-                  {off && onPlace && <button className="link-btn small" onClick={(e) => (e.stopPropagation(), onPlace(c.id))}>{t('放到白板')}</button>}
+                  {off && onPlace && <button className="link-btn small" onClick={(e) => (e.stopPropagation(), onPlace(c.id))}>{placeLabel}</button>}
                   {!compact && <span className="cg-date">{date(c.updatedAt)}</span>}
                 </div>
               </div>
@@ -118,13 +122,13 @@ export default function CardTable({
                 onDragStart={(e) => (e.dataTransfer.setData(DT_CARD, c.id), (e.dataTransfer.effectAllowed = 'copy'))}
                 onClick={(e) => (e.stopPropagation(), onSelect(c.id))}
                 onDoubleClick={() => onOpen?.(c.id)}
-                title={off ? t('不在当前白板上：拖到右边白板，或点「放到白板」') : undefined}
+                title={off ? offHint : undefined}
               >
                 <td><span className="ct-kind" style={{ ['--tc' as string]: typeOf(c.kind).color }}>{kindLabel(c.kind)}</span></td>
                 <td className="ct-title">
                   <b>{c.title || <i className="muted">{t('（无标题）')}</i>}</b>
                   {p && <div className="muted small ct-sub">{p.title}</div>}
-                  {off && onPlace && <button className="link-btn small" onClick={(e) => (e.stopPropagation(), onPlace(c.id))}>{t('放到白板')}</button>}
+                  {off && onPlace && <button className="link-btn small" onClick={(e) => (e.stopPropagation(), onPlace(c.id))}>{placeLabel}</button>}
                 </td>
                 <td className="ct-rows">
                   {c.rows.slice(0, 3).map((r) => <div key={r.id}>· {r.text}</div>)}

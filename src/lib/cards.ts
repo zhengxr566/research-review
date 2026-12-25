@@ -176,6 +176,7 @@ export async function attachPaper(paper: Paper, targetId: string, excerpt = '', 
     if (await db.boardCards.get(boardId(b.netId, ref(src)))) continue;
     const spot = await freeSpot(b.netId, 'source', { x: b.x - 300, y: b.y });
     await placeCard(b.netId, src, spot.x, spot.y);
+    if (b.regions) await db.boardCards.update(boardId(b.netId, ref(src)), { regions: b.regions }); // on a map: in the same regions
   }
   return src;
 }

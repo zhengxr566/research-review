@@ -105,7 +105,7 @@ export default function Sidebar() {
                     <span className="caret" onClick={(e) => (e.stopPropagation(), toggleNet(n.id))}>
                       {shown.length ? <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /> : null}
                     </span>
-                    <span className="ico"><Icon name="network" size={15} /></span>
+                    <span className="ico"><Icon name={n.map ? 'globe' : 'network'} size={15} /></span>
                     <span className="lbl">{n.name}</span>
                     <span className="cnt">{here.length || ''}</span>
                   </div>

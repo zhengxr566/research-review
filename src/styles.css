@@ -1225,3 +1225,54 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .cp-read .cr-url { display: block; margin: 10px 0; overflow-wrap: anywhere; }
 .cp-read .field { margin-top: 14px; }
 .cp-read .cp-link-name { cursor: pointer; }
+
+/* ---------- map networks ---------- */
+.gb.mb { background: #eef3f6; cursor: grab; }
+.gb.mb:active { cursor: grabbing; }
+.gb.mb.linking, .gb.mb.linking * { cursor: crosshair; }
+.mb-svg { position: absolute; inset: 0; display: block; }
+.mb-region { stroke: #a9a294; stroke-width: .7; vector-effect: non-scaling-stroke; fill-rule: evenodd; cursor: pointer; }
+.mb-region:hover { filter: brightness(.94); }
+.mb-sel { fill: none; stroke: var(--accent); stroke-width: 2.2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.mb-dot { cursor: pointer; }
+.mb-dot .d { stroke: #a9a294; stroke-width: .8; }
+.mb-dot.has .d, .mb-dot.sel .d { stroke: var(--accent); stroke-width: 1.8; }
+.mb-label { cursor: pointer; }
+.mb-label text { font-size: 12px; text-anchor: middle; fill: #3b3934; paint-order: stroke; stroke: rgba(255, 255, 255, .85); stroke-width: 3px; stroke-linejoin: round; }
+.mb-label.sel > text:first-child { font-weight: 700; fill: var(--accent); }
+.mb-label circle { fill: var(--accent); }
+.mb-label text.n { font-size: 10px; font-weight: 600; fill: #fff; stroke: none; }
+.mb-label text.card { font-size: 11px; fill: color-mix(in srgb, var(--tc) 85%, #000); }
+.mb-label text.card:hover, .mb-label text.card.sel { text-decoration: underline; }
+.mb-flow { cursor: pointer; }
+.mb-flow .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
+.mb-flow .line { fill: none; stroke: #8a4b3a; stroke-width: 1.8; }
+.mb-flow .tip { fill: #8a4b3a; }
+.mb-flow:hover .line { stroke-width: 2.8; }
+.mb-flowtext { font-size: 11.5px; text-anchor: middle; fill: #6d3526; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; cursor: pointer; }
+.mb-between { fill: none; stroke: #6f7f8a; stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
+.mb-ui { cursor: default; }
+.mb-find { position: absolute; left: 10px; top: 10px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 2px 8px; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-sm); color: var(--muted); }
+.mb-find input { width: 130px; border: 0; outline: none; box-shadow: none; background: transparent; padding: 4px 0; }
+.mb-legend { position: absolute; left: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; max-width: 45%; padding: 4px; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-sm); }
+.mb-legend button { height: auto; border: 0; background: none; padding: 3px 6px; font-size: 12px; text-align: left; color: var(--text-2); opacity: 1; }
+.mb-legend i, .rp-meaning i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.mb-hint { pointer-events: auto; }
+.mb-hint button { height: 22px; margin-left: 8px; padding: 0 8px; font-size: 12px; }
+.rp h3 { margin: 0; }
+.rp-colors { display: flex; gap: 8px; }
+.rp-colors button { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .12); }
+.rp-colors button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+.rp-card { border: 1px solid var(--border); border-left: 3px solid var(--tc); border-radius: 6px; padding: 6px 8px; cursor: pointer; }
+.rp-card:hover { background: var(--subtle); }
+.rp-card-head { display: flex; align-items: center; gap: 6px; }
+.rp-card-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-line { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-add button { font-size: 12px; }
+.rp-flow input { flex: 1; min-width: 60px; }
+.rp-flow select { width: auto; }
+.rp-regions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.rp-regions select { width: auto; max-width: 110px; font-size: 12px; }
+.rp-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; }
+.rp-chip a { cursor: pointer; }

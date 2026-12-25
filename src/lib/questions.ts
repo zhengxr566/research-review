@@ -1,8 +1,8 @@
 /** Research-question network: questions (with sub-questions) and the papers attached to them. */
 import { nanoid } from 'nanoid';
-import { db, type NetFolder, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
+import { db, type MapKind, type NetFolder, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
 import { t } from '../i18n';
-import { askText, confirmDialog, useStore } from '../store';
+import { askForm, askText, confirmDialog, useStore } from '../store';
 
 export const ROLES: QuestionRole[] = ['raises', 'supports', 'refutes', 'method', 'background', 'related'];
 
@@ -39,9 +39,9 @@ export async function ensureNets() {
   if ((await db.questionNets.count()) === 0) await db.questionNets.put({ id: DEFAULT_NET, name: t('我的卡片网络'), order: 0, createdAt: Date.now() });
 }
 
-export async function createNet(name: string, folderId: string | null = null) {
+export async function createNet(name: string, folderId: string | null = null, map?: MapKind) {
   const id = nanoid();
-  await db.questionNets.add({ id, name: name.trim(), order: Date.now(), createdAt: Date.now(), folderId });
+  await db.questionNets.add({ id, name: name.trim(), order: Date.now(), createdAt: Date.now(), folderId, ...(map ? { map } : {}) });
   return id;
 }
 
@@ -99,11 +99,18 @@ export async function moveToNet(id: string, networkId: string) {
   });
 }
 
-/** ask for a name and create a network; it becomes the current one */
+/** ask for a name and a kind (whiteboard or map) and create a network; it becomes the current one */
 export async function promptNewNet(folderId: string | null = null) {
-  const name = await askText(t('新建卡片网络'), '', t('例如：街路景观研究 / 博士论文第 3 章'));
-  if (!name?.trim()) return null;
-  const id = await createNet(name, folderId);
+  const maps: Record<MapKind, string> = { world: t('世界地图（按国家）'), china: t('中国地图（按省）') };
+  const r = await askForm(t('新建卡片网络'), [
+    { key: 'name', label: t('名称'), placeholder: t('例如：街路景观研究 / 博士论文第 3 章') },
+    { key: 'kind', label: t('形式'), type: 'select', value: '', options: [{ value: '', label: t('白板（自由摆放卡片）') }, ...Object.entries(maps).map(([value, label]) => ({ value, label }))] },
+  ]);
+  if (!r) return null;
+  const map = (r.kind || undefined) as MapKind | undefined;
+  const name = r.name.trim() || (map ? maps[map] : '');
+  if (!name) return null;
+  const id = await createNet(name, folderId, map);
   useStore.getState().setQNet(id);
   return id;
 }

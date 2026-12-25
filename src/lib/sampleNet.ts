@@ -2,7 +2,7 @@
  * A sample card network (in Japanese) that shows every element of a board, for people opening the app for the first time.
  * It is ordinary data: it can be edited or deleted like any other network. Its citation cards are not tied to library papers.
  */
-import { db } from '../db';
+import { db, type BoardCard } from '../db';
 import { cardId as boardId } from './board';
 import { addFrame, addRow, createCard, linkCards, placeCard, updateLink } from './cards';
 import { createNet, ensureNets } from './questions';
@@ -18,7 +18,7 @@ export async function createSampleNet() {
     await placeCard(net, id, x, y);
     return { id, rows: ids };
   };
-  const look = (cardId: string, changes: Record<string, unknown>) => db.boardCards.update(boardId(net, 'c:' + cardId), changes);
+  const look = (cardId: string, changes: Partial<BoardCard>) => db.boardCards.update(boardId(net, 'c:' + cardId), changes);
   const frame = async (x: number, y: number, w: number, h: number, text: string, color: string, highlight = false) => {
     const id = await addFrame(net, x, y, w, h, text);
     await db.boardCards.update(id, { color, ...(highlight ? { highlight } : {}) });

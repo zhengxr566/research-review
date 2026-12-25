@@ -212,6 +212,7 @@ export interface BoardCard {
   color?: string; // card colour name; frames: their colour (FRAME_COLORS key)
   collapsed?: boolean; // cards: their branch (the cards under them) is folded away on this board
   highlight?: boolean; // frames: drawn stronger, with a solid coloured border
+  regions?: string[]; // map networks: the regions the card belongs to
   pinned?: boolean; // paper cards: kept on the board even when not linked to a question
   w?: number; // size set by hand (cards: width and least height; frames: their box)
   h?: number;
@@ -235,6 +236,22 @@ export interface QuestionNet {
   order: number;
   createdAt: number;
   folderId?: string | null; // the folder it is filed in (none = top level)
+  map?: MapKind; // a map network: its cards belong to regions of this base map instead of positions on a whiteboard
+  regionColors?: Record<string, string>; // map networks: region id → colour name (MAP_COLORS)
+  colorNames?: Record<string, string>; // map networks: what each colour stands for (the legend)
+  flows?: Record<string, MapFlow>; // map networks: lines drawn between regions
+}
+
+/** base maps: the world by country, China by province */
+export type MapKind = 'world' | 'china';
+
+/** a line between two regions of a map network */
+export interface MapFlow {
+  from: string; // region ids
+  to: string;
+  label: string;
+  dir?: 'both' | 'none'; // default: an arrow at the target
+  at: number;
 }
 
 /** A picture shown on a card, as a data URL (scaled down to at most 1600 px) */
