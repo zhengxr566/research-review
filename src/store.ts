@@ -47,10 +47,10 @@ export const useStore = create<State>((set) => ({
   jump: null,
   status: '',
   qNet: localStorage.getItem('rr.qNet') || 'default',
-  wide: localStorage.getItem('rr.wide') === '1',
+  wide: false, // the left sidebar is there on every start; hiding it lasts until the app is closed
   boardView: localStorage.getItem('rr.boardView') === '1',
   setBoardView: (boardView) => (localStorage.setItem('rr.boardView', boardView ? '1' : '0'), set({ boardView })),
-  setWide: (wide) => (localStorage.setItem('rr.wide', wide ? '1' : '0'), set({ wide })),
+  setWide: (wide) => set({ wide }),
   setQNet: (qNet) => (localStorage.setItem('rr.qNet', qNet), set({ qNet })),
   setView: (view) => set({ view, activeTab: 'main' }),
   openPaper: (id, page, annotationId) =>

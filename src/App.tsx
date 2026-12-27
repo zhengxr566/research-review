@@ -149,14 +149,20 @@ export default function App() {
   const pickUi = (v: number) => (localStorage.setItem('rr.ui', String(v)), applyUi(v), setUi(v));
   // narrow screens: the left sidebar is a drawer over the content instead of taking width
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 900px)').matches);
-  const [drawer, setDrawer] = useState(false);
+  // open on every start (an iPad held upright too); on a phone it would cover the page, so there it starts closed
+  const [drawer, setDrawer] = useState(() => matchMedia('(min-width: 561px) and (max-width: 900px)').matches);
   useEffect(() => {
     const mq = matchMedia('(max-width: 900px)');
     const h = () => (setNarrow(mq.matches), setDrawer(false));
     mq.addEventListener('change', h);
     return () => mq.removeEventListener('change', h);
   }, []);
-  useEffect(() => setDrawer(false), [view]);
+  const drawerView = useRef(view);
+  useEffect(() => {
+    if (drawerView.current === view) return; // not on the start itself
+    drawerView.current = view;
+    setDrawer(false);
+  }, [view]);
   const sideHidden = narrow ? !drawer : wide;
   const tabPapers = useLiveQuery(() => db.papers.where('id').anyOf(tabs).toArray(), [tabs.join()]) ?? [];
   const backupInput = useRef<HTMLInputElement>(null);
