@@ -9,12 +9,8 @@ import { findOnPage, indexPage, normQuery, type Hit, type PageIndex } from '../l
 import { readPdf } from '../lib/storage';
 import PanelResizer from './PanelResizer';
 import ReaderNav from './ReaderNav';
-import { askForm, useMenu, useStore } from '../store';
-
-async function askNote(title: string, value = '') {
-  const r = await askForm(title, [{ key: 'v', label: '', value, type: 'textarea' }]);
-  return r ? r.v.trim() : null;
-}
+import { useMenu, useStore } from '../store';
+import { primeKeyboard } from '../lib/keyboard';
 import AddToTopic from './AddToTopic';
 import PaperDetails from './PaperDetails';
 import PaperCards, { type CardDraft } from './PaperCards';
@@ -23,6 +19,61 @@ import Icon from './Icon';
 import { t } from '../i18n';
 
 const HL_COLORS = PALETTE.slice(0, 5);
+
+/** an annotation's note, written in its card on the right; saved when leaving the field (and while pausing), Esc puts the old text back */
+function NoteEdit({ value, onSave, onDone }: { value: string; onSave: (v: string) => void; onDone: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const latest = useRef(v);
+  latest.current = v;
+  const saved = useRef(value);
+  const done = useRef(false);
+  const mounted = useRef(false);
+  const save = (x: string) => x.trim() !== saved.current && ((saved.current = x.trim()), onSave(x.trim()));
+  const finish = (x: string) => {
+    if (done.current) return;
+    done.current = true;
+    save(x);
+    onDone(x.trim());
+  };
+  useEffect(() => {
+    mounted.current = true;
+    const el = ref.current!;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.closest('.ann-card')?.scrollIntoView({ block: 'nearest' });
+    return () => {
+      mounted.current = false;
+      queueMicrotask(() => !mounted.current && finish(latest.current));
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const timer = setTimeout(() => !done.current && save(v), 800);
+    return () => clearTimeout(timer);
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.style.height = 'auto';
+    el.style.height = el.scrollHeight + 2 + 'px';
+  }, [v]);
+  return (
+    <textarea
+      ref={ref}
+      className="ann-edit"
+      rows={3}
+      value={v}
+      placeholder={t('写批注…（点外面自动保存，Esc 取消）')}
+      onChange={(e) => setV(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={() => finish(latest.current)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Escape') (e.stopPropagation(), finish(value));
+        else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) (e.preventDefault(), finish(latest.current));
+      }}
+    />
+  );
+}
 
 /** Lay recognised (OCR) words over the page as invisible text, each word stretched to the width it has on the scan */
 let measureCtx: CanvasRenderingContext2D | null = null;
@@ -670,6 +721,15 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     setActiveAnn(hit ? { ann: hit, x: e.clientX - host.left + sc.scrollLeft, y: e.clientY - host.top + sc.scrollTop, pane } : null);
   };
 
+  /** the annotation whose note is being written on the right; `fresh`: a new sticky note, dropped again when left empty */
+  const [editNote, setEditNote] = useState<{ id: string; n: number; value: string; fresh?: boolean } | null>(null);
+  const noteN = useRef(0);
+  const writeNote = async (id: string, fresh?: boolean) => {
+    setActiveAnn(null), setRight('annotations');
+    // the stored text, not the list's: leaving the same note a moment ago may have just saved it. A new number makes it a new field
+    const a = await db.annotations.get(id);
+    if (a) setEditNote({ id, fresh, value: a.note, n: ++noteN.current });
+  };
   const highlight = async (color: string, note = '') => {
     if (!sel) return null;
     const a = await addAnnotation({ paperId, page: sel.page, kind: 'highlight', rects: sel.rects, text: sel.text, color, note });
@@ -978,8 +1038,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                   marks={marksByPage.get(i + 1)}
                   onPlaceNote={async (pg, x, y) => {
                     setPlacingNote(false);
-                    const note = await askNote(t('便签内容'));
-                    if (note) await addAnnotation({ paperId, page: pg, kind: 'note', rects: [{ x, y, w: 0, h: 0 }], text: '', color: '#fde047', note });
+                    primeKeyboard();
+                    void writeNote((await addAnnotation({ paperId, page: pg, kind: 'note', rects: [{ x, y, w: 0, h: 0 }], text: '', color: '#fde047', note: '' })).id, true);
                   }}
                 />
               ))}
@@ -991,8 +1051,9 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 ))}
                 <button
                   onClick={async () => {
-                    const note = await askNote(t('批注内容'));
-                    if (note !== null) await highlight(HL_COLORS[0], note);
+                    primeKeyboard();
+                    const a = await highlight(HL_COLORS[0]);
+                    if (a) writeNote(a.id);
                   }}
                 >
                   {t('批注')}
@@ -1043,12 +1104,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 {topicNamesFor(activeAnn.ann).length > 0 && <div className="small muted">{t('主题库：')}{topicNamesFor(activeAnn.ann).join(t('、'))}</div>}
                 <div className="row gap">
                   <button
-                    onClick={async () => {
-                      const a = activeAnn.ann;
-                      setActiveAnn(null);
-                      const note = await askNote(t('编辑批注'), a.note);
-                      if (note !== null) db.annotations.update(a.id, { note });
-                    }}
+                    onClick={() => (primeKeyboard(), writeNote(activeAnn.ann.id))}
                   >
                     {t('编辑批注')}
                   </button>
@@ -1086,7 +1142,21 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                     p.{a.page} {a.kind === 'note' ? t('· 便签') : ''} {topicNamesFor(a).length > 0 && <span className="ann-topic" title={topicNamesFor(a).join(t('、'))}><Icon name="layers" size={11} /> {topicNamesFor(a).join(t('、'))}</span>}
                   </div>
                   {a.text && <div className="ann-text">{a.text}</div>}
-                  {a.note && <div className="ann-note">{a.note}</div>}
+                  {editNote?.id === a.id ? (
+                    <NoteEdit
+                      key={editNote.n}
+                      value={editNote.value}
+                      onSave={(note) => void db.annotations.update(a.id, { note })}
+                      onDone={(note) => {
+                        if (editNote.fresh && !note) void deleteAnnotation(a.id);
+                        setEditNote((cur) => (cur?.n === editNote.n ? null : cur));
+                      }}
+                    />
+                  ) : a.note ? (
+                    <div className="ann-note edit" title={t('点击编辑批注')} onClick={(e) => (e.stopPropagation(), writeNote(a.id))}>{a.note}</div>
+                  ) : (
+                    <button className="ann-add" onClick={(e) => (e.stopPropagation(), writeNote(a.id))}>{t('＋ 写批注')}</button>
+                  )}
                 </div>
               ))}
             </div>

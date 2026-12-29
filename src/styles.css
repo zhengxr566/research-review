@@ -1302,3 +1302,11 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb.touch .gb-place-hint { top: 64px; }
 .gb.touch .gb-export-hint button { padding: 6px 14px; font-size: 13px; }
 .status-toast { pointer-events: none; }
+
+/* an annotation's note is written in its card on the right */
+.ann-note.edit { cursor: text; border-radius: 0 4px 4px 0; }
+.ann-note.edit:hover { background: var(--surface); color: var(--text); }
+.ann-add { border: 0; background: transparent; padding: 3px 0 0; font: inherit; font-size: 12px; color: var(--faint); cursor: pointer; }
+.ann-add:hover { color: var(--accent-text); background: transparent; }
+.ann-edit { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 7px 9px; resize: none; overflow: hidden; font: inherit; font-size: 13px; line-height: 1.6; color: var(--text); background: var(--surface); border: 1px solid var(--accent); border-radius: 6px; outline: none; }
+@media (pointer: coarse) { .ann-edit { font-size: 16px; } .ann-add { padding: 8px 0 4px; } }

@@ -9,6 +9,7 @@ import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { firstImage, imageHeight, setCardImage } from '../lib/cardImages';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
+import { primeKeyboard as holdKeyboard } from '../lib/keyboard';
 import { t } from '../i18n';
 
 export const DT_CARD = 'application/x-rr-card';
@@ -265,15 +266,7 @@ export default function GridBoard({
   const [resizing, setResizing] = useState<string | null>(null);
   useEffect(() => (setLinkFrom(null), setResizing(null)), [viewOnly, netId, touch]);
   useEffect(() => setResizing(null), [selected]);
-  /** iPadOS opens the keyboard only for a field focused during the tap itself: hold it open until the real field is there */
-  const primeKeyboard = () => {
-    if (!touchRef.current) return;
-    const i = document.createElement('input');
-    i.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px';
-    document.body.append(i);
-    i.focus({ preventScroll: true });
-    setTimeout(() => i.remove(), 1500);
-  };
+  const primeKeyboard = () => touchRef.current && holdKeyboard();
   const hold = (e: React.PointerEvent) => !viewOnly && !isTouch(e) && e.stopPropagation();
 
   // ---- frames: boxes drawn around some cards, with a note; moving one moves the cards inside ----
