@@ -250,7 +250,7 @@ export default function MapBoard({ net, map, cards, links, regionsOf, region, se
       if (!inView(p)) continue;
       const here = cardsIn.get(r.id) ?? [], n = here.length, sw = r.w * view.k, tiny = r.s * view.k < 4;
       const text = regionName(r), w = textW(text) + (n ? 20 : 0);
-      const wanted = r.id === region || n > 0 || !!net.regionColors?.[r.id] || sw > w * 1.1;
+      const wanted = r.id === region || n > 0 || !!net.regionColors?.[r.id] || sw > w * 0.65; // names may reach a little over the border; overlapping ones are left out below
       const titles = n && sw > 130 ? here.slice(0, 3) : [];
       const tw = Math.max(w, ...titles.map((c) => textW(cut(c.title || kindLabel(c.kind), 12), 11) + 14));
       const box = { x0: p.x - tw / 2 - 3, x1: p.x + tw / 2 + 3, y0: p.y - 9 + (tiny ? 13 : 0), y1: p.y + 9 + titles.length * 16 + (tiny ? 13 : 0) };

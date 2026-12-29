@@ -1,10 +1,11 @@
 /** Map networks: base maps, the regions cards belong to, region colours and lines between regions. */
 import { nanoid } from 'nanoid';
 import { useEffect, useState } from 'react';
-import { db, type Card, type MapFlow, type MapKind } from '../db';
+import { db, type Card, type MapFlow } from '../db';
 import { t, useLang } from '../i18n';
 import { cardId as boardId } from './board';
 import { freeSpot, removeFromBoard } from './cards';
+import type { MapKind } from './mapList';
 
 export interface Region {
   id: string;
@@ -28,8 +29,12 @@ export const MAP_COLORS: Record<string, string> = { red: '#e6a79f', orange: '#ef
 export const MAP_COLOR_NAMES: Record<string, string> = { red: '红', orange: '橙', yellow: '黄', green: '绿', blue: '蓝', purple: '紫', gray: '灰' };
 
 // the outlines are separate files, loaded only when a map is opened
-const loaders: Record<MapKind, () => Promise<{ default: BaseMap }>> = { world: () => import('../maps/world.json'), china: () => import('../maps/china.json') };
-export const loadMap = async (kind: MapKind) => (await loaders[kind]()).default;
+const loaders = import.meta.glob<BaseMap>('../maps/*.json', { import: 'default' });
+export async function loadMap(kind: MapKind) {
+  const load = loaders[`../maps/${kind}.json`];
+  if (!load) throw new Error('Unknown base map: ' + kind); // made with a newer version of the app
+  return load();
+}
 
 export function useBaseMap(kind: MapKind | undefined) {
   const [got, setGot] = useState<{ kind: MapKind; map: BaseMap } | null>(null);

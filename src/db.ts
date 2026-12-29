@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { MapKind } from './lib/mapList';
 
 export interface Paper {
   id: string;
@@ -241,9 +242,6 @@ export interface QuestionNet {
   colorNames?: Record<string, string>; // map networks: what each colour stands for (the legend)
   flows?: Record<string, MapFlow>; // map networks: lines drawn between regions
 }
-
-/** base maps: the world by country, China by province */
-export type MapKind = 'world' | 'china';
 
 /** a line between two regions of a map network */
 export interface MapFlow {

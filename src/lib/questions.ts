@@ -1,7 +1,8 @@
 /** Research-question network: questions (with sub-questions) and the papers attached to them. */
 import { nanoid } from 'nanoid';
-import { db, type MapKind, type NetFolder, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
+import { db, type NetFolder, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
 import { t } from '../i18n';
+import { MAPS, type MapKind } from './mapList';
 import { askForm, askText, confirmDialog, useStore } from '../store';
 
 export const ROLES: QuestionRole[] = ['raises', 'supports', 'refutes', 'method', 'background', 'related'];
@@ -101,14 +102,13 @@ export async function moveToNet(id: string, networkId: string) {
 
 /** ask for a name and a kind (whiteboard or map) and create a network; it becomes the current one */
 export async function promptNewNet(folderId: string | null = null) {
-  const maps: Record<MapKind, string> = { world: t('世界地图（按国家）'), china: t('中国地图（按省）') };
   const r = await askForm(t('新建卡片网络'), [
     { key: 'name', label: t('名称'), placeholder: t('例如：街路景观研究 / 博士论文第 3 章') },
-    { key: 'kind', label: t('形式'), type: 'select', value: '', options: [{ value: '', label: t('白板（自由摆放卡片）') }, ...Object.entries(maps).map(([value, label]) => ({ value, label }))] },
+    { key: 'kind', label: t('形式'), type: 'select', value: '', options: [{ value: '', label: t('白板（自由摆放卡片）') }, ...Object.entries(MAPS).map(([value, label]) => ({ value, label: t(label) }))] },
   ]);
   if (!r) return null;
   const map = (r.kind || undefined) as MapKind | undefined;
-  const name = r.name.trim() || (map ? maps[map] : '');
+  const name = r.name.trim() || (map ? t(MAPS[map]) : '');
   if (!name) return null;
   const id = await createNet(name, folderId, map);
   useStore.getState().setQNet(id);
