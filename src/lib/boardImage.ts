@@ -14,7 +14,7 @@ export type ImgInput = {
   boxes: ImgBox[];
   routes: ImgRoute[];
   frames: ImgFrame[];
-  color: (kind: string) => string;
+  color: (c: Card) => string;
   kindName: (kind: string) => string;
   cardName: (id: string) => string;
   paperTitle: (card: Card) => string | undefined;
@@ -148,7 +148,7 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
   for (const b of inp.boxes) {
     if (!inView(b)) continue;
     const c = b.card;
-    const tc = inp.color(c.kind);
+    const tc = inp.color(c);
     const outlined = c.kind === 'card';
     ctx.save();
     roundRect(ctx, b.x, b.y, b.w, b.h, 2);

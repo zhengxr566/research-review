@@ -4,7 +4,7 @@ import { db } from '../db';
 import { firstImage, removeCardImage, setCardImage } from '../lib/cardImages';
 import type { Card, CardLink, Paper } from '../db';
 import { useCardTypes } from '../lib/cardTypes';
-import { addRow, cleanUrl, safeUrl, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addRow, cardColor, TOPIC_COLORS, cleanUrl, safeUrl, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
 import { confirmDialog } from '../store';
 import Icon from './Icon';
 import { PaperBibFields } from './PaperDetails';
@@ -137,9 +137,18 @@ export default function CardPanel({
   return (
     <div className="qv-panel-body cp">
       <div className="seg cp-kinds">
-        {types.map((ty) => <button key={ty.id} className={c.kind === ty.id ? 'on' : ''} style={c.kind === ty.id ? { background: ty.color, borderColor: ty.color, color: '#fff' } : undefined} onClick={() => updateCard(c.id, { kind: ty.id })}>{ty.name}</button>)}
+        {types.map((ty) => <button key={ty.id} className={c.kind === ty.id ? 'on' : ''} style={c.kind === ty.id ? { background: cardColor(c), borderColor: cardColor(c), color: '#fff' } : undefined} onClick={() => updateCard(c.id, { kind: ty.id })}>{ty.name}</button>)}
       </div>
       <Field key={'t' + c.id} className="cp-title" value={c.title} placeholder={t('标题')} onSave={(v) => updateCard(c.id, { title: v.trim() })} />
+      {c.kind === 'topic' && (
+        <div className="cp-colors small muted">
+          {t('颜色')}
+          <button className={'gb-fc' + (!c.color ? ' on' : '')} style={{ background: types.find((x) => x.id === 'topic')?.color }} title={t('默认颜色')} onClick={() => updateCard(c.id, { color: undefined })} />
+          {Object.entries(TOPIC_COLORS).map(([k, [hex, n]]) => (
+            <button key={k} className={'gb-fc' + (c.color === k ? ' on' : '')} style={{ background: hex }} title={t(n)} onClick={() => updateCard(c.id, { color: k })} />
+          ))}
+        </div>
+      )}
       {c.kind === 'topic' && (
         <label className="cp-notitle small muted">
           <input type="checkbox" checked={!!c.titleOnly} onChange={(e) => updateCard(c.id, { titleOnly: e.target.checked ? true : undefined })} /> {t('只显示标题（上下居中），不显示列表和笔记')}
@@ -276,7 +285,7 @@ export function CardReader({ card: c, cards, links, paperMap, onSelect, onOpenPd
   onSelect: (id: string) => void;
   onOpenPdf: (paperId: string, page?: number) => void;
 }) {
-  const color = useCardTypes((s) => s.types).find((x) => x.id === c.kind)?.color;
+  const color = cardColor(c);
   const p = c.paperId ? paperMap.get(c.paperId) : undefined;
   const img = useLiveQuery(() => (c.asImage && c.image ? db.cardImages.get(c.image.id) : undefined), [c.asImage, c.image?.id]);
   const inc = links.filter((l) => l.to === c.id && cards.has(l.from));

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Card, CardKind, MapFlow, QuestionNet } from '../db';
-import { kindLabel, kinds } from '../lib/cards';
-import { typeOf } from '../lib/cardTypes';
+import { cardColor, kindLabel, kinds } from '../lib/cards';
 import { deleteFlow, flowSign, MAP_COLORS, MAP_COLOR_NAMES, placeInRegion, regionName, setRegionColor, takeFromRegion, updateFlow, type BaseMap } from '../lib/maps';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -51,7 +50,7 @@ export default function RegionPanel({ net, map, region, cards, regionsOf, onPick
       <div className="field">
         <span>{t('卡片')} {here.length || ''}</span>
         {here.map((c) => (
-          <div key={c.id} className="rp-card" style={{ ['--tc' as string]: typeOf(c.kind).color }} onClick={() => onPickCard(c.id)}>
+          <div key={c.id} className="rp-card" style={{ ['--tc' as string]: cardColor(c) }} onClick={() => onPickCard(c.id)}>
             <div className="rp-card-head">
               <b>{c.title || <i className="muted">{t('（无标题）')}</i>}</b>
               <span className="muted small">{kindLabel(c.kind)}</span>

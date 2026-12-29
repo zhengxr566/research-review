@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { drawBoardImage, safeScale } from '../lib/boardImage';
 import { db, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
-import { addFrame, addRow, safeUrl, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addFrame, addRow, safeUrl, cardColor, TOPIC_COLORS, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { firstImage, imageHeight, setCardImage } from '../lib/cardImages';
 import { savePositions } from '../lib/board';
@@ -792,7 +792,7 @@ export default function GridBoard({
         boxes: [...boxes.values()],
         routes,
         frames: frames.map((f) => ({ x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, text: f.text, color: f.color ? FRAME_COLORS[f.color] : undefined, highlight: f.highlight })),
-        color: (k) => typeOf(k).color,
+        color: cardColor,
         kindName: (k) => kindLabel(k),
         cardName: (id) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? ''),
         paperTitle: (c) => (c.paperId ? paperMap.get(c.paperId)?.title ?? t('（文献已删除）') : undefined),
@@ -1054,6 +1054,17 @@ export default function GridBoard({
               : []),
           ]
         : []),
+      ...(c.kind === 'topic'
+        ? [{
+            label: t('颜色'),
+            submenu: [[undefined, '默认颜色'] as const, ...Object.entries(TOPIC_COLORS).map(([k, [, n]]) => [k, n] as const)].map(([k, n]) => ({
+              label: (c.color === k ? '✓ ' : '　 ') + t(n),
+              swatch: k ? TOPIC_COLORS[k][0] : typeOf('topic').color,
+              // several cards selected together: all their topics take the colour
+              onClick: () => [...(multi.has(c.id) ? multi : [c.id])].forEach((id) => cards.get(id)?.kind === 'topic' && void updateCard(id, { color: k })),
+            })),
+          }]
+        : []),
       ...(c.kind === 'topic' ? [{ label: c.titleOnly ? t('显示列表和笔记') : t('只显示标题（上下居中）'), onClick: () => updateCard(c.id, { titleOnly: c.titleOnly ? undefined : true }) }] : []),
       ...(isTitleOnly(c) ? [] : [{ label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) }]),
       ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),
@@ -1240,7 +1251,7 @@ export default function GridBoard({
         key={c.id}
         data-card={c.id}
         className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle && !isTitleOnly(c) ? ' notitle' : '') + (isTitleOnly(c) ? ' titleonly' : '')}
-        style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
+        style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: cardColor(c) }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={(e) => (e.stopPropagation(), void startEdit(c, !(e.target as HTMLElement).closest('.gb-head')))}
         onContextMenu={(e) => cardMenu(e, b)}

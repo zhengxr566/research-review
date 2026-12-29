@@ -1,8 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Card, CardLink, MapFlow, QuestionNet } from '../db';
 import { addFlow, deleteFlow, flowSign, MAP_COLORS, MAP_COLOR_NAMES, placeInRegion, regionName, setColorName, setRegionColor, updateFlow, type BaseMap, type Region } from '../lib/maps';
-import { kindLabel } from '../lib/cards';
-import { typeOf } from '../lib/cardTypes';
+import { cardColor, kindLabel } from '../lib/cards';
 import { askText, useMenu, type MenuItem } from '../store';
 import { DT_CARD } from './GridBoard';
 import Icon from './Icon';
@@ -336,7 +335,7 @@ export default function MapBoard({ net, map, cards, links, regionsOf, region, se
                 <text className="n" x={p.x + textW(name) / 2 + 3} y={p.y + 3.5}>{n}</text>
               </>}
               {titles.map((c, i) => (
-                <text key={c.id} data-card={c.id} className={'card' + (c.id === selected ? ' sel' : '')} x={p.x} y={p.y + 20 + i * 16} style={{ ['--tc' as string]: typeOf(c.kind).color }}>
+                <text key={c.id} data-card={c.id} className={'card' + (c.id === selected ? ' sel' : '')} x={p.x} y={p.y + 20 + i * 16} style={{ ['--tc' as string]: cardColor(c) }}>
                   {i === 2 && n > 3 ? t('…共 {n} 张', { n }) : cut(c.title || kindLabel(c.kind), 12)}
                 </text>
               ))}

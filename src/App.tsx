@@ -105,7 +105,7 @@ function MenuList({ items, x, y }: { items: MenuItem[]; x: number; y: number }) 
               it.onClick?.();
             }}
           >
-            {it.label}
+            <span>{it.swatch && <i className="ctx-dot" style={{ background: it.swatch }} />}{it.label}</span>
             {it.submenu && <span className="arrow"><Icon name="chevronRight" size={13} /></span>}
             {it.submenu && sub === i && (
               <div className="ctx-sub">

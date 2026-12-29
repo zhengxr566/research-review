@@ -122,6 +122,7 @@ export interface MenuItem {
   danger?: boolean;
   disabled?: boolean;
   submenu?: MenuItem[];
+  swatch?: string; // a dot of this colour before the label
   divider?: boolean;
 }
 interface MenuState {

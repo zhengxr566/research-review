@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import type { Card, CardLink, Paper } from '../db';
-import { kindLabel } from '../lib/cards';
-import { typeOf, useCardTypes } from '../lib/cardTypes';
+import { cardColor, kindLabel } from '../lib/cards';
+import { useCardTypes } from '../lib/cardTypes';
 import { DT_CARD } from './GridBoard';
 import { t } from '../i18n';
 
@@ -61,7 +61,7 @@ export default function CardTable({
               <div
                 key={c.id}
                 className={'cg-card k-' + c.kind + (selected === c.id ? ' sel' : '') + (off ? ' off' : '')}
-                style={{ ['--tc' as string]: typeOf(c.kind).color }}
+                style={{ ['--tc' as string]: cardColor(c) }}
                 draggable
                 onDragStart={(e) => (e.dataTransfer.setData(DT_CARD, c.id), (e.dataTransfer.effectAllowed = 'copy'))}
                 onClick={(e) => (e.stopPropagation(), onSelect(c.id))}
@@ -124,7 +124,7 @@ export default function CardTable({
                 onDoubleClick={() => onOpen?.(c.id)}
                 title={off ? offHint : undefined}
               >
-                <td><span className="ct-kind" style={{ ['--tc' as string]: typeOf(c.kind).color }}>{kindLabel(c.kind)}</span></td>
+                <td><span className="ct-kind" style={{ ['--tc' as string]: cardColor(c) }}>{kindLabel(c.kind)}</span></td>
                 <td className="ct-title">
                   <b>{c.title || <i className="muted">{t('（无标题）')}</i>}</b>
                   {p && <div className="muted small ct-sub">{p.title}</div>}
@@ -134,8 +134,8 @@ export default function CardTable({
                   {c.rows.slice(0, 3).map((r) => <div key={r.id}>· {r.text}</div>)}
                   {c.rows.length > 3 && <div className="muted small">{t('…共 {n} 条', { n: c.rows.length })}</div>}
                 </td>
-                <td className="ct-links">{inc.map((l) => <span key={l.id} className="ct-chip" style={{ ['--tc' as string]: typeOf(cards.get(l.from)?.kind ?? '').color }} onClick={(e) => (e.stopPropagation(), onSelect(l.from))}>{name(l.from)}</span>)}</td>
-                <td className="ct-links">{outg.map((l) => <span key={l.id} className="ct-chip" style={{ ['--tc' as string]: typeOf(cards.get(l.to)?.kind ?? '').color }} onClick={(e) => (e.stopPropagation(), onSelect(l.to))}>{name(l.to)}</span>)}</td>
+                <td className="ct-links">{inc.map((l) => <span key={l.id} className="ct-chip" style={{ ['--tc' as string]: cardColor(cards.get(l.from)) }} onClick={(e) => (e.stopPropagation(), onSelect(l.from))}>{name(l.from)}</span>)}</td>
+                <td className="ct-links">{outg.map((l) => <span key={l.id} className="ct-chip" style={{ ['--tc' as string]: cardColor(cards.get(l.to)) }} onClick={(e) => (e.stopPropagation(), onSelect(l.to))}>{name(l.to)}</span>)}</td>
                 {!compact && <td className="muted small">{(boardNames.get(c.id) ?? []).join('、')}</td>}
                 {!compact && <td className="muted small">{date(c.updatedAt)}</td>}
               </tr>
