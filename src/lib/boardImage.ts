@@ -184,6 +184,13 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
       wrap(ctx, inp.paperTitle(c) ?? '', inner, 2).forEach((ln, i) => ctx.fillText(ln, px, y + 9 + i * 15));
       y += geo.INFO;
     }
+    // topic: its note, above the list
+    if ((c.kind === 'topic' || (c.asText && !c.asImage)) && b.noteLines) {
+      ctx.font = font(12);
+      ctx.fillStyle = '#3b3934';
+      wrap(ctx, c.note.trim(), inner - 8, b.noteLines).forEach((ln, i) => ctx.fillText(ln, px + 4, y + 6 + geo.NOTE_LINE / 2 + i * geo.NOTE_LINE));
+      y += b.noteLines * geo.NOTE_LINE + 12;
+    }
     // topic: the cards listed in it
     if (b.bullets.length) {
       y += 10;
@@ -197,7 +204,6 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
       }
       y += 10;
     }
-    // topic: its note
     // a picture card: its picture, fitted into the box it has on the board
     if (c.asImage && c.kind !== 'topic') {
       const im = c.image ? inp.images?.get(c.image.id) : undefined;
@@ -208,12 +214,6 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
         ctx.drawImage(im, b.x + 16 + (bw - dw) / 2, y + 4 + (bh - dh) / 2, dw, dh);
       }
       y += bh + 8;
-    }
-    if ((c.kind === 'topic' || (c.asText && !c.asImage)) && b.noteLines) {
-      ctx.font = font(12);
-      ctx.fillStyle = '#3b3934';
-      wrap(ctx, c.note.trim(), inner - 8, b.noteLines).forEach((ln, i) => ctx.fillText(ln, px + 4, y + 6 + geo.NOTE_LINE / 2 + i * geo.NOTE_LINE));
-      y += b.noteLines * geo.NOTE_LINE + 12;
     }
     // entries
     if (c.kind !== 'topic' && !c.asText && !c.asImage) {

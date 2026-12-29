@@ -127,7 +127,8 @@ interface Box {
   bullets: CardLink[]; // output cards: incoming connections, listed as bullets
   clip?: boolean;
   head: number; // height above the content: HEAD, or HEAD_NONE without a title
-  noteLines?: number; // topic cards: lines of the note shown under the list // manual height smaller than the content
+  noteLines?: number; // topic cards: lines of the note, shown above the list
+  listTop?: number; // where the list starts: under the title and the note
   imgH?: number; // picture cards: the picture's height
 }
 interface Pt {
@@ -323,7 +324,7 @@ export default function GridBoard({
       const h = sz.h ? Math.max(head + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : groupDrag?.ids.has(card.id) ? { x: b.x + groupDrag.dx, y: b.y + groupDrag.dy } : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, head, imgH });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, listTop: head + noteH, head, imgH });
     }
     return out;
   }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch, paperMap]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1055,12 +1056,12 @@ export default function GridBoard({
         let pa = pt(A, sa, l.fromRow);
         if (!l.fromRow && horiz(sa) && A.bullets.some((x) => x.id === l.id)) {
           const i = A.bullets.findIndex((x) => x.id === l.id);
-          pa = { x: pa.x, y: Math.min(A.y + A.head + 10 + Math.max(0, i) * BULLET + BULLET / 2, A.y + A.h - 10) };
+          pa = { x: pa.x, y: Math.min(A.y + (A.listTop ?? A.head) + 10 + Math.max(0, i) * BULLET + BULLET / 2, A.y + A.h - 10) };
         }
         let pb = pt(B, sb, l.toRow);
         if (!l.toRow && horiz(sb) && B.bullets.some((x) => x.id === l.id)) {
           const i = B.bullets.findIndex((x) => x.id === l.id);
-          pb = { x: pb.x, y: Math.min(B.y + B.head + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10) };
+          pb = { x: pb.x, y: Math.min(B.y + (B.listTop ?? B.head) + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10) };
         }
         // from a listed topic straight across when the other card is level with that entry
         if (!l.fromRow && A.bullets.some((x) => x.id === l.id) && horiz(sa) && !l.toRow && horiz(sb) && !B.bullets.some((x) => x.id === l.id) && pa.y >= B.y + 12 && pa.y <= B.y + B.h - 12) pb = { x: pb.x, y: pa.y };
@@ -1074,11 +1075,11 @@ export default function GridBoard({
         continue;
       }
       const ai = A.bullets.findIndex((x) => x.id === l.id);
-      const ay = rowY(A, l.fromRow) ?? (ai >= 0 ? Math.min(A.y + A.head + 10 + ai * BULLET + BULLET / 2, A.y + A.h - 10) : A.y + A.h / 2);
+      const ay = rowY(A, l.fromRow) ?? (ai >= 0 ? Math.min(A.y + (A.listTop ?? A.head) + 10 + ai * BULLET + BULLET / 2, A.y + A.h - 10) : A.y + A.h / 2);
       let by: number;
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
         const i = B.bullets.findIndex((x) => x.id === l.id);
-        by = Math.min(B.y + B.head + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
+        by = Math.min(B.y + (B.listTop ?? B.head) + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
       } else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, B.head + 20);
       let pts: Pt[];
       const below = B.y > A.y + A.h && B.x < A.x + A.w && B.x + B.w > A.x;
@@ -1177,6 +1178,13 @@ export default function GridBoard({
             {p ? p.title : t('（文献已删除）')}
           </div>
         )}
+        {editText ? (
+          <TextEdit value={c.note} placeholder={t('写笔记…（Ctrl+Enter 或点外面保存，Esc 取消）')} onDone={(v) => (setEditing(null), v !== null && v !== c.note && updateCard(c.id, { note: v }))} />
+        ) : (c.kind === 'topic' || txt) && b.noteLines ? (
+          <div className={'gb-topicnote' + (txt ? ' gb-textnote' : '')} style={{ height: b.noteLines * NOTE_LINE + 12, WebkitLineClamp: b.noteLines }} title={c.note}>
+            {c.note.trim() || <i className="gb-ph">{t('双击写笔记')}</i>}
+          </div>
+        ) : null}
         {b.bullets.length > 0 && (
           <ul className="gb-bullets">
             {b.bullets.map((l) => (
@@ -1186,13 +1194,6 @@ export default function GridBoard({
             ))}
           </ul>
         )}
-        {editText ? (
-          <TextEdit value={c.note} placeholder={t('写笔记…（Ctrl+Enter 或点外面保存，Esc 取消）')} onDone={(v) => (setEditing(null), v !== null && v !== c.note && updateCard(c.id, { note: v }))} />
-        ) : (c.kind === 'topic' || txt) && b.noteLines ? (
-          <div className={'gb-topicnote' + (txt ? ' gb-textnote' : '')} style={{ height: b.noteLines * NOTE_LINE + 12, WebkitLineClamp: b.noteLines }} title={c.note}>
-            {c.note.trim() || <i className="gb-ph">{t('双击写笔记')}</i>}
-          </div>
-        ) : null}
         {isImg(c) && <BoardImage card={c} height={b.imgH ?? 72} onOpen={setLightbox} />}
         {(c.kind === 'topic' || txt || isImg(c) ? [] : c.rows).map((r) =>
           editing?.card === c.id && editing.row === r.id ? (
