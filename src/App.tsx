@@ -99,7 +99,8 @@ function MenuList({ items, x, y }: { items: MenuItem[]; x: number; y: number }) 
             className={'ctx-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' disabled' : '')}
             onMouseEnter={() => setSub(it.submenu ? i : null)}
             onClick={() => {
-              if (it.disabled || it.submenu) return;
+              if (it.submenu) return setSub(i); // a finger has no hover
+              if (it.disabled) return;
               hide();
               it.onClick?.();
             }}
@@ -108,7 +109,7 @@ function MenuList({ items, x, y }: { items: MenuItem[]; x: number; y: number }) 
             {it.submenu && <span className="arrow"><Icon name="chevronRight" size={13} /></span>}
             {it.submenu && sub === i && (
               <div className="ctx-sub">
-                <MenuList items={it.submenu} x={pos.x + 190} y={pos.y + i * 30} />
+                <MenuList items={it.submenu} x={pos.x + 190} y={pos.y + ((ref.current?.children[i] as HTMLElement | undefined)?.offsetTop ?? i * 30)} />
               </div>
             )}
           </div>
@@ -252,7 +253,7 @@ export default function App() {
         >
           <Icon name="menu" size={18} />
         </button>
-        <div className="brand"><img className="brand-mark" src={import.meta.env.BASE_URL + 'icon.svg'} alt="" />ResearchReview</div>
+        <div className="brand"><img className="brand-mark" src={import.meta.env.BASE_URL + 'icon.svg?v=2'} alt="" />ResearchReview</div>
         <div className="tabs">
           <div className={'tab' + (activeTab === 'main' ? ' on' : '')} onClick={() => setActiveTab('main')}>
             <Icon name={view.kind === 'topic' ? 'layers' : view.kind === 'recommend' ? 'sparkle' : view.kind === 'questions' ? 'network' : 'library'} size={14} /> {mainLabel}

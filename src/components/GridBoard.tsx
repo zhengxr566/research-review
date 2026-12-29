@@ -143,7 +143,15 @@ const ARROWS: ['fwd' | 'back' | 'both' | 'none', string, string][] = [
   ['none', '—', '无箭头'],
 ];
 
-const HELP = () => [
+const HELP = (touch: boolean) => touch ? [
+  t('点一下卡片：选中并显示工具条'),
+  t('拖动已选中的卡片：移动；拖动其他地方：移动画面'),
+  t('双指：缩放'),
+  t('长按：打开菜单；长按空白处：新建卡片'),
+  t('连线：点「连线」，再点另一张卡片'),
+  t('多选：点「多选」，再逐张点卡片'),
+  t('右下角 ↶：撤销'),
+] : [
   t('滚轮：缩放　Shift+滚轮 / 触控板：平移'),
   t('拖动空白处：平移　双指：缩放'),
   t('双击空白处：新建卡片'),
@@ -237,7 +245,36 @@ export default function GridBoard({
     if (!viewOnly) return;
     setEditing(null), setSelLink(null), setPlacing(null), setGhost(null), setBoxMode(false), setPickMode(false), setMulti(new Set()), setEditFrame(null), setSelFrame(null);
   }, [viewOnly, netId]);
-  const hold = (e: React.SyntheticEvent) => !viewOnly && e.stopPropagation();
+  // ---- fingers (and the Apple Pencil): the board shows its touch tools while they are in use, a mouse switches back ----
+  const [touch, setTouch] = useState(() => matchMedia('(pointer: coarse)').matches);
+  const touchRef = useRef(touch);
+  touchRef.current = touch;
+  const isTouch = (e: { pointerType?: string }) => e.pointerType === 'touch' || e.pointerType === 'pen';
+  const eatUntil = useRef(0); // the press just handled must not also click whatever has appeared under the finger
+  useEffect(() => {
+    const down = (e: PointerEvent) => ((eatUntil.current = 0), (touchRef.current = isTouch(e)), setTouch(isTouch(e)));
+    const up = () => void (eatUntil.current > performance.now() && (eatUntil.current = performance.now() + 600));
+    const eat = (e: MouseEvent) => void (eatUntil.current > performance.now() && (e.preventDefault(), e.stopPropagation()));
+    window.addEventListener('pointerdown', down, true), window.addEventListener('pointerup', up, true);
+    window.addEventListener('mousedown', eat, true), window.addEventListener('click', eat, true);
+    return () => (window.removeEventListener('pointerdown', down, true), window.removeEventListener('pointerup', up, true), window.removeEventListener('mousedown', eat, true), window.removeEventListener('click', eat, true));
+  }, []);
+  /** 连线 in the card's toolbar: the next card tapped is joined to this one */
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  /** 大小 in the card's toolbar: the card with large handles */
+  const [resizing, setResizing] = useState<string | null>(null);
+  useEffect(() => (setLinkFrom(null), setResizing(null)), [viewOnly, netId, touch]);
+  useEffect(() => setResizing(null), [selected]);
+  /** iPadOS opens the keyboard only for a field focused during the tap itself: hold it open until the real field is there */
+  const primeKeyboard = () => {
+    if (!touchRef.current) return;
+    const i = document.createElement('input');
+    i.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px';
+    document.body.append(i);
+    i.focus({ preventScroll: true });
+    setTimeout(() => i.remove(), 1500);
+  };
+  const hold = (e: React.PointerEvent) => !viewOnly && !isTouch(e) && e.stopPropagation();
 
   // ---- frames: boxes drawn around some cards, with a note; moving one moves the cards inside ----
   const frames = useMemo(() => (placed ?? []).filter((b) => b.ref.startsWith('f:')).map((b) => (frameDrag?.id === b.id ? { ...b, x: b.x + frameDrag.dx, y: b.y + frameDrag.dy } : sizeDrag?.id === b.id ? { ...b, w: sizeDrag.w, h: sizeDrag.h } : b)), [placed, frameDrag, sizeDrag]);
@@ -342,8 +379,10 @@ export default function GridBoard({
     if (viewOnly) return;
     e.stopPropagation();
     if (e.button !== 0) return;
-    setSelLink(l.id), setSelFrame(null);
-    onSelect(null);
+    const pick = () => (setSelLink(l.id), setSelFrame(null), onSelect(null));
+    const held = (x: number, y: number) => linkMenu(pressAt(x, y), l);
+    if (isTouch(e) && selLink !== l.id) return touchPan(e, () => !linkFrom && pick(), held);
+    pick();
     let v: number | undefined;
     track(
       e,
@@ -356,6 +395,7 @@ export default function GridBoard({
         if (moved && v !== undefined) await setLink(l.id, { bends: { ...(l.bends ?? {}), [netId]: v } });
         setBendDrag(null);
       },
+      held,
     );
   };
   const sizeDown = (e: React.PointerEvent, b: { id: string; x: number; y: number; w: number; h: number }, recId = (b as Box).ref ?? b.id, axis: 'xy' | 'x' | 'y' = 'xy') => {
@@ -383,8 +423,11 @@ export default function GridBoard({
     if (viewOnly) return;
     if (e.button !== 0 || (e.target as HTMLElement).closest('input, button')) return;
     e.stopPropagation();
+    const pick = () => (setSelFrame(id), setSelLink(null), onSelect(null));
+    const held = (x: number, y: number) => frameMenu(pressAt(x, y), id);
+    if (isTouch(e) && (linkFrom || selFrame !== id)) return touchPan(e, () => (linkFrom ? void linkTo(id) : pick()), held);
     wrapRef.current?.focus({ preventScroll: true });
-    setSelFrame(id), setSelLink(null), onSelect(null);
+    pick();
     const k = viewRef.current.k;
     let d = { dx: 0, dy: 0 };
     track(
@@ -405,6 +448,7 @@ export default function GridBoard({
         }
         setFrameDrag(null);
       },
+      held,
     );
   };
   const frameMenu = (e: React.MouseEvent, id: string) => {
@@ -563,7 +607,7 @@ export default function GridBoard({
         pinched.current = true;
         const n = state(), v = viewRef.current;
         pinch.current = { d: n.d || 1, wx: (n.mx - v.x) / v.k, wy: (n.my - v.y) / v.k, k: v.k }; // the world point under the fingers stays put
-        setDragPos(null), setConnect(null), setMarquee(null);
+        dropDrag();
       }
     };
     const move = (e: PointerEvent) => {
@@ -586,25 +630,53 @@ export default function GridBoard({
     return () => (el.removeEventListener('pointerdown', down, true), window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up), window.removeEventListener('pointercancel', up));
   }, []);
 
-  const track = (e: React.PointerEvent, move: (ev: PointerEvent) => void, up: (ev: PointerEvent, moved: boolean) => void) => {
+  // a second finger, or the system taking the touch over, ends a drag without saving it
+  const endTrack = useRef<(() => void) | null>(null);
+  const dropDrag = () => {
+    endTrack.current?.();
+    setDragPos(null), setGroupDrag(null), setFrameDrag(null), setBendDrag(null), setSizeDrag(null), setConnect(null), setEndDrag(null), setMarquee(null);
+  };
+  /** follow a press; with `held`, a finger resting in place opens what a right click would */
+  const track = (e: React.PointerEvent, move: (ev: PointerEvent) => void, up: (ev: PointerEvent, moved: boolean) => void, held?: (x: number, y: number) => void) => {
+    if (pinch.current) return dropDrag(); // this press is the second finger
+    if (isTouch(e)) useMenu.getState().hide();
     const sx = e.clientX,
       sy = e.clientY;
     let moved = false;
+    const timer = held && isTouch(e) ? setTimeout(() => (dropDrag(), (eatUntil.current = performance.now() + 60000), held(sx, sy)), 500) : undefined;
     const mv = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId || pinch.current) return;
-      if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > (e.pointerType === 'touch' ? 8 : 3)) moved = true; // a finger is never quite still
+      if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > (isTouch(e) ? 8 : 3)) (moved = true), clearTimeout(timer); // a finger is never quite still
       if (moved) move(ev);
     };
     const u = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return;
-      window.removeEventListener('pointermove', mv);
-      window.removeEventListener('pointerup', u);
+      stop();
       up(ev, moved);
     };
-    window.addEventListener('pointermove', mv);
-    window.addEventListener('pointerup', u);
+    const gone = (ev: PointerEvent) => ev.pointerId === e.pointerId && dropDrag();
+    const stop = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointermove', mv), window.removeEventListener('pointerup', u), window.removeEventListener('pointercancel', gone);
+      if (endTrack.current === stop) endTrack.current = null;
+    };
+    window.addEventListener('pointermove', mv), window.addEventListener('pointerup', u), window.addEventListener('pointercancel', gone);
+    endTrack.current = stop;
   };
-  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-end, .gb-linkbar, .gb-zoom, .gb-hit, .gb-tag');
+  /** a finger on something not selected yet: dragging moves the board, a tap picks it */
+  const touchPan = (e: React.PointerEvent, tap: () => void, held?: (x: number, y: number) => void) => {
+    wrapRef.current?.focus({ preventScroll: true });
+    const v0 = viewRef.current;
+    track(
+      e,
+      (ev) => setView((v) => ({ ...v, x: v0.x + ev.clientX - e.clientX, y: v0.y + ev.clientY - e.clientY })),
+      (_ev, moved) => ((eatUntil.current = performance.now() + 600), !moved && tap()),
+      held,
+    );
+  };
+  /** a long press stands in for a right click at that point */
+  const pressAt = (x: number, y: number) => ({ clientX: x, clientY: y, preventDefault() {}, stopPropagation() {} }) as unknown as React.MouseEvent;
+  const isUi = (el: EventTarget) => !!(el as HTMLElement).closest('.gb-card, .gb-tools, .gb-frame-bar, .gb-frame-size, .gb-bend, .gb-end, .gb-linkbar, .gb-zoom, .gb-hit, .gb-tag, .gb-cardbar, .gb-tsize');
 
   const bgDown = (e: React.PointerEvent) => {
     if (viewOnly) {
@@ -633,6 +705,7 @@ export default function GridBoard({
           if (moved) return;
           const w = toWorld(ev.clientX, ev.clientY);
           setPlacing(null), setGhost(null);
+          primeKeyboard();
           await newCardAt(kind, snap(w.x - cardW(kind) / 2), snap(w.y - 20));
         },
       );
@@ -685,7 +758,8 @@ export default function GridBoard({
     track(
       e,
       (ev) => setView((v) => ({ ...v, x: v0.x + ev.clientX - e.clientX, y: v0.y + ev.clientY - e.clientY })),
-      (_ev, moved) => !moved && (onSelect(null), setSelLink(null), setSelFrame(null), setMulti(new Set())),
+      (_ev, moved) => !moved && (linkFrom ? setLinkFrom(null) : (onSelect(null), setSelLink(null), setSelFrame(null), setMulti(new Set()))),
+      (x, y) => newMenu(pressAt(x, y)),
     );
   };
 
@@ -699,9 +773,11 @@ export default function GridBoard({
   };
   /** a new card of any kind where the board was double-clicked */
   const bgDouble = (e: React.MouseEvent) => {
-    if (isUi(e.target)) return;
+    if (!isUi(e.target)) newMenu(e);
+  };
+  const newMenu = (e: React.MouseEvent) => {
     const w = toWorld(e.clientX, e.clientY);
-    showMenu(e, types.map((ty) => ({ label: t('新建「{k}」卡片', { k: ty.name }), onClick: () => newCardAt(ty.id, snap(w.x - cardW(ty.id) / 2), snap(w.y - 20)) })));
+    showMenu(e, types.map((ty) => ({ label: t('新建「{k}」卡片', { k: ty.name }), onClick: () => (primeKeyboard(), newCardAt(ty.id, snap(w.x - cardW(ty.id) / 2), snap(w.y - 20))) })));
   };
   // ---- export a picked area as a sharp PNG on white ----
   const exportRegion = async (region: { x: number; y: number; w: number; h: number }) => {
@@ -772,20 +848,57 @@ export default function GridBoard({
     );
   };
 
+  /** add a card to the selection, or take it out */
+  const toggleMulti = (id: string) => {
+    const next = new Set(multi.size ? multi : selected && boxes.has(selected) ? [selected] : []);
+    next.has(id) ? next.delete(id) : next.add(id);
+    setMulti(next.size > 1 ? next : new Set());
+    onSelect(next.has(id) ? id : next.size ? [...next].pop()! : null);
+  };
+  const removeGroup = (group: Box[]) => {
+    void (async () => {
+      await remember('boardCards', group.map((g) => g.ref));
+      for (const g of group) g.card.kind === 'note' ? await dropNote(g.id) : await removeFromBoard(netId, g.id);
+    })();
+    setMulti(new Set()), onSelect(null);
+  };
+  /** joins two cards (or a frame); a new line can be undone */
+  const join = async (from: string, to: string, opts: Parameters<typeof linkCards>[2]) => {
+    const before = new Set(links.map((l) => l.id));
+    const id = await linkCards(from, to, opts);
+    if (id && !before.has(id)) undoStack.current.push(() => deleteLink(id));
+  };
+  /** 连线: the card or frame tapped after it becomes the other end */
+  const linkTo = async (to: string) => {
+    const from = linkFrom;
+    setLinkFrom(null);
+    const A = from ? anyBox(from) : undefined, B = anyBox(to);
+    if (!from || from === to || !A || !B) return;
+    await join(from, to, { fromSide: nearestSide(A, { x: B.x + B.w / 2, y: B.y + B.h / 2 }), toSide: nearestSide(B, { x: A.x + A.w / 2, y: A.y + A.h / 2 }) });
+  };
+  const startEdit = async (c: Card, onText = true) => {
+    if (isText(c) && onText) return setEditing({ card: c.id, text: true });
+    if (!c.noTitle || c.kind === 'topic' || isImg(c)) return setEditing({ card: c.id });
+    if (!c.rows.length) primeKeyboard();
+    setEditing({ card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) });
+  };
   const cardDown = (e: React.PointerEvent, b: Box) => {
     if (viewOnly) return;
     if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle, .gb-size')) return;
     e.stopPropagation();
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row]')?.dataset.row;
+    const held = (x: number, y: number) => (row ? (onSelect(b.id), rowMenu(pressAt(x, y), b.card, row)) : cardMenu(pressAt(x, y), b));
+    // a finger moves only a card that is already picked: the first tap picks it
+    if (isTouch(e) && (linkFrom || (selected !== b.id && !multi.has(b.id))))
+      return touchPan(e, () => {
+        if (linkFrom) return void linkTo(b.id);
+        setSelLink(null), setSelFrame(null);
+        if (pickMode) return toggleMulti(b.id);
+        setMulti(new Set()), onSelect(b.id);
+      }, held);
     wrapRef.current?.focus({ preventScroll: true });
     setSelLink(null), setSelFrame(null);
-    if (e.shiftKey || e.ctrlKey || e.metaKey) {
-      // add the card to the selection, or take it out
-      const next = new Set(multi.size ? multi : selected && boxes.has(selected) ? [selected] : []);
-      next.has(b.id) ? next.delete(b.id) : next.add(b.id);
-      setMulti(next.size > 1 ? next : new Set());
-      onSelect(next.has(b.id) ? b.id : next.size ? [...next].pop()! : null);
-      return;
-    }
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return toggleMulti(b.id);
     const group = multi.size > 1 && multi.has(b.id) ? [...multi].map((id) => boxes.get(id)).filter((x): x is Box => !!x) : null;
     if (!group && multi.size) setMulti(new Set());
     if (selected !== b.id) onSelect(b.id);
@@ -802,6 +915,7 @@ export default function GridBoard({
         if (group) {
           const dx = last.x - b.x, dy = last.y - b.y;
           if (moved && (dx || dy)) (await remember('boardCards', group.map((g) => g.ref)), await savePositions(netId, group.map((g) => ({ ref: 'c:' + g.id, x: g.x + dx, y: g.y + dy }))));
+          else if (!moved && isTouch(e) && pickMode) toggleMulti(b.id);
           else if (!moved) setMulti(new Set()); // a plain click picks just this card
           setGroupDrag(null);
           return;
@@ -809,6 +923,7 @@ export default function GridBoard({
         if (moved) (await remember('boardCards', [b.ref]), await savePositions(netId, [{ ref: 'c:' + b.id, ...last }]));
         setDragPos(null);
       },
+      held,
     );
   };
 
@@ -830,7 +945,7 @@ export default function GridBoard({
         if (to && to !== from) {
           const tb = anyBox(to);
           const toSide = !toRow && fromSide && tb ? nearestSide(tb, toWorld(ev.clientX, ev.clientY)) : undefined;
-          await linkCards(from, to, { fromRow, toRow, fromSide, toSide });
+          await join(from, to, { fromRow, toRow, fromSide, toSide });
         } else if (!to) {
           const w = toWorld(ev.clientX, ev.clientY);
           const kind = defaultKind();
@@ -1006,11 +1121,7 @@ export default function GridBoard({
       return;
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && group.length > 1) {
-      void (async () => {
-        await remember('boardCards', group.map((g) => g.ref));
-        for (const g of group) g.card.kind === 'note' ? await dropNote(g.id) : await removeFromBoard(netId, g.id);
-      })();
-      setMulti(new Set()), onSelect(null);
+      removeGroup(group);
       return;
     }
     if (e.key.startsWith('Arrow') && selected && boxes.has(selected)) {
@@ -1025,7 +1136,7 @@ export default function GridBoard({
       if (selFrame) dropFrame(selFrame);
       else if (selLink) (dropLink(selLink), setSelLink(null));
       else if (selected && boxes.has(selected)) boxes.get(selected)!.card.kind === 'note' ? dropNote(selected) : (unplace(selected), onSelect(null));
-    } else if (e.key === 'Escape') (setMulti(new Set()), setPickMode(false), onSelect(null), setSelLink(null), setSelFrame(null), setPlacing(null), setGhost(null), setExportSel(false));
+    } else if (e.key === 'Escape') (setMulti(new Set()), setPickMode(false), onSelect(null), setSelLink(null), setSelFrame(null), setPlacing(null), setGhost(null), setExportSel(false), setLinkFrom(null));
     else if (e.key === 'Enter' && selected && boxes.has(selected)) (e.preventDefault(), setEditing({ card: selected }));
   };
 
@@ -1138,7 +1249,7 @@ export default function GridBoard({
         className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle && !isTitleOnly(c) ? ' notitle' : '') + (isTitleOnly(c) ? ' titleonly' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: typeOf(c.kind).color }}
         onPointerDown={(e) => cardDown(e, b)}
-        onDoubleClick={async (e) => (e.stopPropagation(), setEditing(txt && !(e.target as HTMLElement).closest('.gb-head') ? { card: c.id, text: true } : c.noTitle && c.kind !== 'topic' && !isImg(c) ? { card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) } : { card: c.id }))}
+        onDoubleClick={(e) => (e.stopPropagation(), void startEdit(c, !(e.target as HTMLElement).closest('.gb-head')))}
         onContextMenu={(e) => cardMenu(e, b)}
       >
         {(() => {
@@ -1228,8 +1339,8 @@ export default function GridBoard({
         {!viewOnly && c.kind !== 'topic' && !txt && !isImg(c) && (
           <div
             className="gb-row add"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={async (e) => (e.stopPropagation(), onSelect(c.id), setEditing({ card: c.id, row: await addRow(c.id) }))}
+            onPointerDown={hold}
+            onClick={async (e) => (e.stopPropagation(), primeKeyboard(), onSelect(c.id), setEditing({ card: c.id, row: await addRow(c.id) }))}
           >
             ＋
           </div>
@@ -1253,17 +1364,22 @@ export default function GridBoard({
 
   const markers: Record<string, [string, number]> = { green: [typeOf('source').color, 7], red: ['#a9473f', 7], redBig: ['#a9473f', 10], gray: ['#a7a29a', 7], grayBig: ['#a7a29a', 10], darkBig: ['#33363b', 10] };
   const g = GRID * view.k;
+  // touch: the picked card's toolbar, and large handles for the card being resized or the picked frame
+  const one = !viewOnly && touch && selected && multi.size < 2 ? boxes.get(selected) : undefined;
+  const bar = one && !editing && !connect && !linkFrom && !placing && !pickMode && !dragPos && !sizeDrag ? one : undefined;
+  const frame = selFrame ? frameBoxes.get(selFrame) : undefined;
+  const grips = one && resizing === one.id ? one : frame;
   return (
     <div
       ref={wrapRef}
       data-tour="board"
-      className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '') + (sizeKey && !viewOnly ? ' sizing' : '') + (viewOnly ? ' viewonly' : '')}
+      className={'gb' + (connect || boxMode ? ' connecting' : '') + (placing ? ' placing' : '') + (dropHint ? ' drop' : '') + (sizeKey && !viewOnly ? ' sizing' : '') + (viewOnly ? ' viewonly' : touch ? ' touch' : '')}
       onPointerMove={placing ? (e) => setGhost(isUi(e.target) ? null : toWorld(e.clientX, e.clientY)) : undefined}
       onPointerLeave={placing ? () => setGhost(null) : undefined}
       tabIndex={0}
       onPointerDown={bgDown}
       onDoubleClickCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('.gb-img') && e.stopPropagation() : undefined}
-      onContextMenuCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('a') && (e.preventDefault(), e.stopPropagation()) : undefined}
+      onContextMenuCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('a') && (e.preventDefault(), e.stopPropagation()) : (e) => touchRef.current && !(e.target as HTMLElement).closest('input, textarea') && (e.preventDefault(), e.stopPropagation())} // fingers: our own long press opens the menu
       onClickCapture={viewOnly ? (e) => (panned.current || pinched.current) && !(e.target as HTMLElement).closest('.gb-zoom, .gb-export-hint, .gb-lightbox') && (e.preventDefault(), e.stopPropagation()) : undefined}
       onDoubleClick={bgDouble}
       onKeyDown={onKey}
@@ -1288,7 +1404,7 @@ export default function GridBoard({
           </div>,
           document.body,
         )}
-      <div className="gb-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
+      <div className="gb-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, ['--inv' as string]: 1 / view.k }}>
         {frames.map(renderFrame)}
         <svg className="gb-svg">
           <defs>
@@ -1358,6 +1474,9 @@ export default function GridBoard({
               })
             : null,
         )}
+        {!viewOnly && touch && grips && (['x', 'y', 'xy'] as const).map((axis) => (
+          <span key={axis} className={'gb-tsize ' + axis} title={t('拖动调整大小')} style={{ left: axis === 'y' ? grips.x + grips.w / 2 : grips.x + grips.w, top: axis === 'x' ? grips.y + grips.h / 2 : grips.y + grips.h }} onPointerDown={(e) => sizeDown(e, grips, grips.ref, axis)} />
+        ))}
         {placing && ghost && <div className={'gb-ghost k-' + placing} style={{ left: snap(ghost.x - cardW(placing) / 2), top: snap(ghost.y - 20), width: cardW(placing), ['--tc' as string]: typeOf(placing).color }} />}
         {marquee && <div className="gb-marquee" style={{ left: Math.min(marquee.a.x, marquee.b.x), top: Math.min(marquee.a.y, marquee.b.y), width: Math.abs(marquee.a.x - marquee.b.x), height: Math.abs(marquee.a.y - marquee.b.y) }} />}
       </div>
@@ -1371,7 +1490,31 @@ export default function GridBoard({
         <button className={pickMode ? 'on' : ''} title={t('框选几张卡片一起移动（也可以按住 Shift 拖动或点卡片）')} onClick={() => (setPickMode(!pickMode), setBoxMode(false), setPlacing(null))}>⬚<span className="gb-tname"> {t('多选')}</span></button>
         <button className={boxMode ? 'on' : ''} title={t('框选几张卡片，给它们加一个注释框')} onClick={() => (setBoxMode(!boxMode), setPickMode(false))}>▭<span className="gb-tname"> {t('框选注释')}</span></button>
       </div>}
+      {bar && (
+        <FloatBar x={(bar.x + bar.w / 2) * view.k + view.x} top={bar.y * view.k + view.y} bottom={(bar.y + bar.h) * view.k + view.y}>
+          <button onClick={() => startEdit(bar.card)}><Icon name="pen" size={16} />{t('编辑')}</button>
+          <button onClick={() => (setLinkFrom(bar.id), setResizing(null))}><Icon name="network" size={16} />{t('连线')}</button>
+          <button className={resizing === bar.id ? 'on' : ''} onClick={() => setResizing(resizing === bar.id ? null : bar.id)}><Icon name="resize" size={16} />{t('大小')}</button>
+          {(branch.folded.has(bar.id) || branch.under(bar.id).size > 0) && <button onClick={() => toggleFold(bar)}><Icon name="layers" size={16} />{branch.folded.has(bar.id) ? t('展开') : t('折叠')}</button>}
+          <button className="danger" onClick={() => (bar.card.kind === 'note' ? void dropNote(bar.id) : (void unplace(bar.id), onSelect(null)))}><Icon name="trash" size={16} />{bar.card.kind === 'note' ? t('删除') : t('移除')}</button>
+          <button onClick={(e) => cardMenu(e, bar)}><Icon name="more" size={16} />{t('更多')}</button>
+        </FloatBar>
+      )}
+      {linkFrom && (
+        <div className="gb-place-hint gb-export-hint" onPointerDown={(e) => e.stopPropagation()}>
+          {t('点另一张卡片，把线连过去')}
+          <button onClick={() => setLinkFrom(null)}>{t('取消')}</button>
+        </div>
+      )}
+      {touch && !viewOnly && pickMode && (
+        <div className="gb-place-hint gb-export-hint" onPointerDown={(e) => e.stopPropagation()}>
+          {multi.size > 1 ? t('已选 {n} 张，拖动其中一张一起移动', { n: multi.size }) : t('点几张卡片，或在空白处拖动框选')}
+          {multi.size > 1 && <button onClick={() => (removeGroup([...multi].map((id) => boxes.get(id)).filter((x): x is Box => !!x)), setPickMode(false))}>{t('移除')}</button>}
+          <button onClick={() => (setPickMode(false), setMulti(new Set()))}>{t('完成')}</button>
+        </div>
+      )}
       <div className="gb-zoom" onPointerDown={(e) => e.stopPropagation()}>
+        {touch && !viewOnly && <button className="mini" title={t('撤销')} onClick={() => void undo()}><Icon name="undo" size={16} /></button>}
         <button className="mini" onClick={() => zoomCenter(1 / 1.2)}>－</button>
         <span>{Math.round(view.k * 100)}%</span>
         <button className="mini" onClick={() => zoomCenter(1.2)}>＋</button>
@@ -1379,7 +1522,7 @@ export default function GridBoard({
         <button className={'mini' + (exportSel ? ' on' : '')} title={t('导出图片：框选一块区域，保存为白底高清 PNG')} onClick={() => (setExportSel(!exportSel), setPlacing(null), setBoxMode(false), wrapRef.current?.focus({ preventScroll: true }))}>
           <Icon name="download" size={14} />
         </button>
-        {!viewOnly && <button className="mini" data-tour="board-help" title={t('操作说明')} onClick={(e) => showMenu(e, HELP().map((h) => ({ label: h, onClick: () => {} })))}>?</button>}
+        {!viewOnly && <button className="mini" data-tour="board-help" title={t('操作说明')} onClick={(e) => showMenu(e, HELP(touch).map((h) => ({ label: h, onClick: () => {} })))}>?</button>}
       </div>
       {exportSel && <div className="gb-export-layer" onPointerDown={exportDown} onDoubleClick={(e) => e.stopPropagation()} />}
       {exportSel && (
@@ -1421,6 +1564,24 @@ function TextEdit({ value, placeholder, onDone }: { value: string; placeholder?:
         else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finish(v);
       }}
     />
+  );
+}
+
+/** the picked card's tools, beside the card at a finger's size whatever the zoom; always inside the board */
+function FloatBar({ x, top, bottom, children }: { x: number; top: number; bottom: number; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current, box = el?.parentElement;
+    if (!el || !box) return;
+    const w = el.offsetWidth, h = el.offsetHeight, min = 64, max = box.clientHeight - h - 60;
+    const y = top - h - 12 >= min ? top - h - 12 : bottom + 12;
+    el.style.left = Math.max(8, Math.min(box.clientWidth - w - 8, x - w / 2)) + 'px';
+    el.style.top = Math.max(min, Math.min(max, y)) + 'px';
+  });
+  return (
+    <div className="gb-cardbar" ref={ref} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      {children}
+    </div>
   );
 }
 
