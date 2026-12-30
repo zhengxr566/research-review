@@ -435,7 +435,6 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         await walk(((await d.getOutline()) ?? []) as Node[], 0);
         setPdfOutline(flat);
         looksScanned(d).then(setScanned, () => {});
-        updatePaper(paperId, { lastOpenedAt: Date.now() });
       } catch (e) {
         setError(t('PDF 加载失败：') + (e as Error).message);
       }
@@ -444,6 +443,11 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       d?.destroy();
     };
   }, [paperId]);
+
+  // reading time: every time this paper comes to the front
+  useEffect(() => {
+    if (doc && active) void updatePaper(paperId, { lastOpenedAt: Date.now() });
+  }, [doc, active, paperId]);
 
   useEffect(() => localStorage.setItem('rr.scale', String(scales[0])), [scales]);
 

@@ -11,6 +11,7 @@ import { confirmDialog, useDialog, useMenu, useStore, type DialogReq, type MenuI
 import LibraryView from './components/LibraryView';
 import Reader from './components/Reader';
 import Sidebar from './components/Sidebar';
+import SheetView from './components/SheetView';
 import TopicView from './components/TopicView';
 import RecommendView from './components/RecommendView';
 import CardView from './components/CardView';
@@ -240,7 +241,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabPapers]);
 
-  const mainLabel = view.kind === 'topic' ? t('主题库') : view.kind === 'recommend' ? t('推荐文献') : view.kind === 'questions' ? (view.dataset ? t('卡片数据集') : t('卡片网络')) : t('文献库');
+  const mainLabel = view.kind === 'topic' ? t('主题库') : view.kind === 'recommend' ? t('推荐文献') : view.kind === 'sheet' ? t('整理表') : view.kind === 'questions' ? (view.dataset ? t('卡片数据集') : t('卡片网络')) : t('文献库');
 
   return (
     <div className="app">
@@ -256,7 +257,7 @@ export default function App() {
         <div className="brand"><img className="brand-mark" src={import.meta.env.BASE_URL + 'icon.svg?v=2'} alt="" />ResearchReview</div>
         <div className="tabs">
           <div className={'tab' + (activeTab === 'main' ? ' on' : '')} onClick={() => setActiveTab('main')}>
-            <Icon name={view.kind === 'topic' ? 'layers' : view.kind === 'recommend' ? 'sparkle' : view.kind === 'questions' ? 'network' : 'library'} size={14} /> {mainLabel}
+            <Icon name={view.kind === 'topic' ? 'layers' : view.kind === 'recommend' ? 'sparkle' : view.kind === 'sheet' ? 'grid' : view.kind === 'questions' ? 'network' : 'library'} size={14} /> {mainLabel}
           </div>
           {tabs.map((id) => {
             const p = tabPapers.find((x) => x.id === id);
@@ -358,7 +359,7 @@ export default function App() {
             </div>
           )}
           {narrow && drawer && <div className="side-backdrop" onClick={() => setDrawer(false)} />}
-          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : <TopicView topicId={view.topicId} />}</main>
+          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : view.kind === 'sheet' ? <SheetView key={view.id} id={view.id} /> : <TopicView topicId={view.topicId} />}</main>
         </div>
         {tabs.map((id) => (
           <Reader key={id} paperId={id} active={activeTab === id} />

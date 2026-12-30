@@ -1,3 +1,4 @@
+import { addToSheet, promptNewSheet } from '../lib/sheets';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isDesktop, libraryFolder } from '../lib/storage';
 import { useMemo, useRef, useState } from 'react';
@@ -24,7 +25,7 @@ import { DT_PAPERS } from './Sidebar';
 import Icon from './Icon';
 import { t } from '../i18n';
 
-type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt' | 'type' | 'colls';
+type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt' | 'lastOpenedAt' | 'type' | 'colls';
 
 /** Table columns; widths and visibility can be changed by the user and are remembered */
 type ColKey = SortKey;
@@ -39,6 +40,7 @@ const COLS: Col[] = [
   { key: 'authors', label: () => t('作者'), cls: 'c-auth', width: 150, min: 60 },
   { key: 'title', label: () => t('标题'), cls: 'c-title', width: 0, min: 120 },
   { key: 'year', label: () => t('年份'), cls: 'c-year', width: 62, min: 44 },
+  { key: 'lastOpenedAt', label: () => t('阅读时间'), cls: 'c-date', width: 118, min: 60 },
   { key: 'type', label: () => t('类型'), cls: 'c-type', width: 78, min: 44 },
   { key: 'colls', label: () => t('文献集'), cls: 'c-coll', width: 130, min: 50 },
   { key: 'journal', label: () => t('期刊'), cls: 'c-jour', width: 180, min: 60 },
@@ -78,9 +80,19 @@ export default function LibraryView() {
   const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
   const collections = useLiveQuery(() => db.collections.toArray(), []) ?? [];
   const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
+  const sheets = (useLiveQuery(() => db.sheets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
   const [query, setQuery] = useState('');
   const [fullText, setFullText] = useState(false);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'addedAt', dir: -1 });
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(() => {
+    const [key, dir] = (localStorage.getItem('rr.libSort') || '').split(' ');
+    return COLS.some((c) => c.key === key) ? { key: key as SortKey, dir: dir === '1' ? 1 : -1 } : { key: 'addedAt', dir: -1 };
+  });
+  const sortBy = (key: SortKey) => {
+    // times start with the latest
+    const dir = sort.key === key ? (-sort.dir as 1 | -1) : key === 'lastOpenedAt' || key === 'addedAt' ? -1 : 1;
+    localStorage.setItem('rr.libSort', key + ' ' + dir);
+    setSort({ key, dir });
+  };
   const [dragOver, setDragOver] = useState(false);
   const [widths, setWidths] = useState(loadWidths);
   const [hidden, setHidden] = useState(loadHidden);
@@ -153,6 +165,7 @@ export default function LibraryView() {
       sort.key === 'authors' ? (p.authors[0] ?? '').toLowerCase()
       : sort.key === 'year' ? p.year ?? 0
       : sort.key === 'addedAt' ? p.addedAt
+      : sort.key === 'lastOpenedAt' ? p.lastOpenedAt ?? (sort.dir === 1 ? Infinity : 0) // never opened: last either way
       : sort.key === 'type' ? PAPER_TYPES.indexOf(paperType(p))
       : sort.key === 'colls' ? collNames(p) || '\uffff'
       : ((p[sort.key] as string) ?? '').toLowerCase();
@@ -220,6 +233,11 @@ export default function LibraryView() {
     downloadBlob(new Blob([text], { type: 'text/plain' }), `references.${fmt}`);
   };
 
+  const putInSheet = async (sheetId: string, ids: string[]) => {
+    const n = await addToSheet(sheetId, ids);
+    setStatus(n ? t('已加入整理表 {n} 篇', { n }) : t('已经在这张表里了'));
+    setTimeout(() => setStatus(''), 2000);
+  };
   const rowMenu = (e: React.MouseEvent, p: Paper) => {
     const ids = selected.includes(p.id) ? selected : [p.id];
     if (!selected.includes(p.id)) setSelected([p.id]);
@@ -246,6 +264,13 @@ export default function LibraryView() {
       {
         label: t('加入主题库'),
         submenu: topics.length ? topics.map((t) => ({ label: t.name, onClick: () => addPapersToTopic(t.id, ids) })) : [{ label: t('（暂无主题库）'), disabled: true }],
+      },
+      {
+        label: t('加入整理表'),
+        submenu: [
+          ...sheets.map((s) => ({ label: s.name, onClick: () => putInSheet(s.id, ids) })),
+          { label: t('＋ 新建整理表…'), onClick: async () => { const id = await promptNewSheet(); if (id) await putInSheet(id, ids); } },
+        ],
       },
       {
         label: t('加入卡片…'),
@@ -304,7 +329,7 @@ export default function LibraryView() {
   };
 
   const th = (c: Col) => (
-    <th key={c.key} className={c.cls} onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? (-s.dir as 1 | -1) : 1 }))}>
+    <th key={c.key} className={c.cls} onClick={() => sortBy(c.key)} title={c.key === 'lastOpenedAt' ? t('最近一次打开阅读的时间') : undefined}>
       <span className="th-label">{c.label()} {sort.key === c.key ? (sort.dir === 1 ? '▲' : '▼') : ''}</span>
       {c.key !== 'title' && (
         <span
@@ -340,6 +365,8 @@ export default function LibraryView() {
         return <td key={c.key} className="c-type">{typeLabel(paperType(p))}</td>;
       case 'colls':
         return <td key={c.key} className="c-coll" title={p.collectionIds.map(collPath).filter(Boolean).join('\n')}>{collNames(p)}</td>;
+      case 'lastOpenedAt':
+        return <td key={c.key} className="c-date" title={p.lastOpenedAt ? new Date(p.lastOpenedAt).toLocaleString() : undefined}>{p.lastOpenedAt ? new Date(p.lastOpenedAt).toLocaleDateString() : ''}</td>;
       default:
         return <td key={c.key} className="c-date">{new Date(p.addedAt).toLocaleDateString()}</td>;
     }

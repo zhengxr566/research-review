@@ -1,3 +1,4 @@
+import { papersLeaving } from './sheets';
 import { nanoid } from 'nanoid';
 import { db, type Annotation, type Paper, type Topic, type TopicItem, type TopicDoc, type Category } from '../db';
 import { extractInfo } from './pdf';
@@ -104,6 +105,7 @@ export async function updatePaper(id: string, changes: Partial<Paper>) {
 }
 
 export async function deletePapers(ids: string[]) {
+  await papersLeaving(ids);
   await deletePdfs(ids);
   await db.transaction('rw', [db.papers, db.annotations, db.topicItems, db.questionLinks, db.ocrPages], async () => {
     await db.papers.bulkDelete(ids);
@@ -360,6 +362,8 @@ export async function exportBackup(includeFiles: boolean): Promise<Blob> {
     questionNets: await db.questionNets.toArray(),
     netFolders: await db.netFolders.toArray(),
     cardImages: await db.cardImages.toArray(),
+    sheets: await db.sheets.toArray(),
+    sheetRows: await db.sheetRows.toArray(),
     boardCards: await db.boardCards.toArray(),
     boardEdges: await db.boardEdges.toArray(),
     cards: await db.cards.toArray(),
@@ -395,6 +399,8 @@ export async function importBackup(text: string) {
     await db.questionNets.bulkPut(d.questionNets ?? []);
     await db.netFolders.bulkPut(d.netFolders ?? []);
     await db.cardImages.bulkPut(d.cardImages ?? []);
+    await db.sheets.bulkPut(d.sheets ?? []);
+    await db.sheetRows.bulkPut(d.sheetRows ?? []);
     await db.boardCards.bulkPut(d.boardCards ?? []);
     await db.boardEdges.bulkPut(d.boardEdges ?? []);
     await db.cards.bulkPut(d.cards ?? []);

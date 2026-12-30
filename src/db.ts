@@ -271,6 +271,29 @@ export interface NetFolder {
   order: number;
 }
 
+/** A review table: papers as rows; columns filled from the library (auto) or written by the user */
+export interface SheetCol {
+  id: string;
+  auto?: string; // which detail of the paper it shows
+  name?: string; // the user's own columns
+  w: number;
+}
+export interface Sheet {
+  id: string;
+  name: string;
+  cols: SheetCol[];
+  order: number;
+  createdAt: number;
+}
+export interface SheetRow {
+  id: string; // `${sheetId}|${paperId}`
+  sheetId: string;
+  paperId: string;
+  order: number;
+  cells: Record<string, string>; // column id → text
+  gone?: { authors: string; year: string; title: string }; // the paper was deleted from the library
+}
+
 export type QuestionRole = 'raises' | 'supports' | 'refutes' | 'method' | 'background' | 'related';
 
 /** A paper attached to a research question, with its role and a one-line finding */
@@ -341,6 +364,8 @@ class RRDatabase extends Dexie {
   ocrPages!: Table<OcrPage, string>;
   netFolders!: Table<NetFolder, string>;
   cardImages!: Table<CardImage, string>;
+  sheets!: Table<Sheet, string>;
+  sheetRows!: Table<SheetRow, string>;
 
   constructor() {
     super('research-review');
@@ -363,6 +388,7 @@ class RRDatabase extends Dexie {
     this.version(8).stores({ ocrPages: 'id, paperId' });
     this.version(9).stores({ netFolders: 'id, parentId' });
     this.version(10).stores({ cardImages: 'id' });
+    this.version(11).stores({ sheets: 'id', sheetRows: 'id, sheetId, paperId' });
   }
 }
 

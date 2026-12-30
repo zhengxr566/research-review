@@ -13,6 +13,7 @@ import {
   updateTopic,
 } from '../lib/actions';
 import { createNetFolder, deleteNetFolder, ensureNets, moveNetMenu, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
+import { addToSheet, promptDeleteSheet, promptNewSheet, promptRenameSheet } from '../lib/sheets';
 import { createSampleNet } from '../lib/sampleNet';
 import { askText, confirmDialog, useMenu, useStore, type LibraryFilter } from '../store';
 import Icon from './Icon';
@@ -44,6 +45,9 @@ export default function Sidebar() {
   const nets = (useLiveQuery(() => db.questionNets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
   const qNet = useStore((s) => s.qNet);
   const netFolders = useLiveQuery(() => db.netFolders.toArray(), []) ?? [];
+  const sheets = (useLiveQuery(() => db.sheets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
+  const sheetSizes = useLiveQuery(async () => { const m = new Map<string, number>(); for (const k of (await db.sheetRows.orderBy('sheetId').keys()) as string[]) m.set(k, (m.get(k) ?? 0) + 1); return m; }, []);
+  const newSheet = async () => { const id = await promptNewSheet(); if (id) setView({ kind: 'sheet', id }); };
   useEffect(() => void ensureNets(), [nets.length]);
   const setQNet = useStore((s) => s.setQNet);
   // which networks are unfolded (and whether the whole section is), remembered between visits
@@ -387,6 +391,41 @@ export default function Sidebar() {
             {nets.filter((n) => !n.folderId || !netFolders.some((f) => f.id === n.folderId)).map((n) => renderNet(n, 0))}
           </>
         )}
+      </div>
+
+      <div className="side-section">
+        <div className="side-title">
+          {t('整理表')}
+          <button className="mini" title={t('新建整理表')} onClick={newSheet}><Icon name="plus" size={14} /></button>
+        </div>
+        {sheets.map((s) => (
+          <div
+            key={s.id}
+            className={'nav-item' + (view.kind === 'sheet' && view.id === s.id ? ' active' : '') + (dropTarget === 'sh:' + s.id ? ' drop' : '')}
+            title={t('可以把文献拖到这里')}
+            onClick={() => setView({ kind: 'sheet', id: s.id })}
+            onContextMenu={(e) =>
+              showMenu(e, [
+                { label: t('重命名'), onClick: () => promptRenameSheet(s) },
+                { label: t('新建整理表'), onClick: newSheet },
+                { divider: true, label: '' },
+                { label: t('删除整理表'), danger: true, onClick: () => promptDeleteSheet(s) },
+              ])
+            }
+            onDragOver={(e) => { if (e.dataTransfer.types.includes(DT_PAPERS)) (e.preventDefault(), setDropTarget('sh:' + s.id)); }}
+            onDragLeave={() => setDropTarget(null)}
+            onDrop={(e) => {
+              setDropTarget(null);
+              const ids = JSON.parse(e.dataTransfer.getData(DT_PAPERS) || '[]');
+              if (ids.length) void addToSheet(s.id, ids);
+            }}
+          >
+            <span className="ico"><Icon name="grid" size={15} /></span>
+            <span className="lbl">{s.name}</span>
+            <span className="cnt">{sheetSizes?.get(s.id) || ''}</span>
+          </div>
+        ))}
+        {!sheets.length && <div className="side-empty">{t('新建一张表，逐篇整理方法、对象、结论，可导出 Excel')}</div>}
       </div>
 
       <div className={'side-section topics' + (dropTarget === 'f:root' ? ' drop' : '')} {...folderDrop(null)}>
