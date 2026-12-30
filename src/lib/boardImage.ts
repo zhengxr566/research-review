@@ -3,10 +3,11 @@
  * It works from the board's own geometry (the same numbers the board renders with), not from a screenshot,
  * so text and lines stay sharp at any scale.
  */
+import type { TagLayout } from './cites';
 import type { Card, CardLink } from '../db';
 
 type Pt = { x: number; y: number };
-export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean; imgH?: number };
+export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean; imgH?: number; cites?: TagLayout; rowCites?: Map<string, TagLayout> };
 export type ImgRoute = { l: CardLink; pts: Pt[]; st: { c: string; w: number; dash?: string; m: string }; mid: Pt };
 export type ImgFrame = { x: number; y: number; w: number; h: number; text?: string; color?: string; highlight?: boolean };
 export type ImgInput = {
@@ -19,7 +20,7 @@ export type ImgInput = {
   cardName: (id: string) => string;
   paperTitle: (card: Card) => string | undefined;
   marker: (m: string) => [string, number];
-  geo: { HEAD: number; ROW: number; BULLET: number; INFO: number; NOTE_LINE: number };
+  geo: { HEAD: number; ROW: number; BULLET: number; INFO: number; NOTE_LINE: number; CITE_H: number };
   images?: Map<string, HTMLImageElement>; // card pictures, already loaded
 };
 
@@ -88,6 +89,21 @@ const arrowHead = (ctx: CanvasRenderingContext2D, tip: Pt, from: Pt, size: numbe
   ctx.fillStyle = color;
   ctx.fill();
   ctx.restore();
+};
+
+/** citation tags, at the places they have on the board */
+const drawTags = (ctx: CanvasRenderingContext2D, lay: TagLayout, x0: number, y0: number, lineH: number) => {
+  const tag = (x: number, line: number, w: number, text: string, red?: boolean) => {
+    const c = red ? '#a9473f' : '#2e7566';
+    roundRect(ctx, x0 + x, y0 + line * lineH + 1, w, 16, 3);
+    ctx.fillStyle = mix(c, 0.14);
+    ctx.fill();
+    ctx.fillStyle = c;
+    ctx.fillText(fit(ctx, text, w - 10), x0 + x + 6, y0 + line * lineH + 9.5);
+  };
+  ctx.font = font(10.5);
+  for (const g of lay.tags) tag(g.x, g.line, g.w, g.text, g.l.tone === 'refutes');
+  if (lay.more) tag(lay.more.x, lay.more.line, lay.more.w, '+' + lay.more.n);
 };
 
 export function drawBoardImage(inp: ImgInput, scale: number) {
@@ -191,6 +207,11 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
       wrap(ctx, c.note.trim(), inner - 8, b.noteLines).forEach((ln, i) => ctx.fillText(ln, px + 4, y + 6 + geo.NOTE_LINE / 2 + i * geo.NOTE_LINE));
       y += b.noteLines * geo.NOTE_LINE + 12;
     }
+    // citations of the whole card
+    if (b.cites) {
+      drawTags(ctx, b.cites, px + 4, y + 3, geo.CITE_H);
+      y += b.cites.lines * geo.CITE_H + 6;
+    }
     // topic: the cards listed in it
     if (b.bullets.length) {
       y += 10;
@@ -222,7 +243,12 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
         ctx.fillStyle = tc;
         ctx.fillRect(px + 4, cy, 4, 1);
         let maxW = inner - 14;
-        if (r.page) {
+        const lay = b.rowCites?.get(r.id);
+        if (lay?.inline) {
+          ctx.font = font(12);
+          drawTags(ctx, lay, px + 14 + ctx.measureText(r.text).width + 6, y + 3, geo.CITE_H);
+        } else if (lay) drawTags(ctx, lay, px + 14, y + geo.ROW - 2, geo.CITE_H);
+        else if (r.page) {
           ctx.font = font(10.5);
           ctx.fillStyle = '#aaa59c';
           const pg = 'p.' + r.page;
@@ -233,7 +259,7 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
         ctx.font = font(12);
         ctx.fillStyle = '#3b3934';
         ctx.fillText(fit(ctx, r.text, maxW), px + 14, cy);
-        y += geo.ROW;
+        y += geo.ROW + (lay && !lay.inline ? geo.CITE_H : 0);
       }
     }
     ctx.restore();

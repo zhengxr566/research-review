@@ -187,7 +187,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
               <button className={viewOnly ? '' : 'on'} onClick={() => setBoardView(false)}><Icon name="pen" size={13} /> {t('编辑')}</button>
               <button className={viewOnly ? 'on' : ''} onClick={() => setBoardView(true)} title={t('仅查看：可以移动、缩放和点开卡片，但不会改动任何内容（适合 iPad）')}><Icon name="book" size={13} /> {t('仅查看')}</button>
             </span>
-            <span className="muted small qv-count">{t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
+            <span className="muted small qv-count">{t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => !l.inside && onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
             <div className="spacer" />
             <button className={'qv-max' + (wide ? ' on' : '')} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
             <button
@@ -307,7 +307,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
               <button className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')} title={t('只看白板')}>{t('白板')}</button>
             </div>
           )}
-          <span className="muted small">{dataset ? t('{n} 张卡片', { n: allCards.length }) : t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
+          <span className="muted small">{dataset ? t('{n} 张卡片', { n: allCards.length }) : t('{n} 张卡片 · {l} 条连线', { n: onBoard.size, l: links.filter((l) => !l.inside && onBoard.has(l.from) && onBoard.has(l.to)).length })}</span>
           <div className="spacer" />
           <button className={wide ? 'on' : ''} title={wide ? t('显示左侧栏') : t('隐藏左侧栏，让白板最大')} onClick={() => setWide(!wide)}>{wide ? '⇤ ' + t('侧栏') : '⤢ ' + t('最大化')}</button>
           <div className="search-box"><Icon name="search" size={14} /><input className="search" placeholder={t('筛选卡片…')} value={filter} onChange={(e) => setFilter(e.target.value)} /></div>

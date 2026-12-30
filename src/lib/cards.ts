@@ -84,7 +84,7 @@ export async function moveRow(cardId: string, rowId: string, dir: -1 | 1) {
 
 export async function linkCards(from: string, to: string, opts: { fromRow?: string; toRow?: string; fromSide?: Side; toSide?: Side; label?: string; tone?: 'refutes'; id?: string } = {}) {
   if (from === to) return null;
-  const dup = await db.cardLinks.where('from').equals(from).filter((l) => l.to === to && (l.fromRow ?? '') === (opts.fromRow ?? '') && (l.toRow ?? '') === (opts.toRow ?? '')).first();
+  const dup = await db.cardLinks.where('from').equals(from).filter((l) => !l.inside && l.to === to && (l.fromRow ?? '') === (opts.fromRow ?? '') && (l.toRow ?? '') === (opts.toRow ?? '')).first();
   if (dup) return dup.id;
   const id = opts.id ?? nanoid();
   const link: CardLink = { id, from, to, label: opts.label ?? '', createdAt: Date.now() };
@@ -168,20 +168,97 @@ export async function freeSpot(netId: string, kind: CardKind, near?: { x: number
   return { x: snap(x), y: snap(y) };
 }
 
-/** attach a paper to an understanding card: the excerpt becomes a row of that card, fed by the paper's source card */
-export async function attachPaper(paper: Paper, targetId: string, excerpt = '', page?: number, tone?: 'refutes') {
-  const src = await sourceCardFor(paper);
-  const toRow = excerpt.trim() ? await addRow(targetId, excerpt.trim(), page) : undefined;
-  await linkCards(src, targetId, { toRow, tone });
-  // show the source next to the card on every board that has the card
+/** whether a card shows its entries (topics, text and picture cards do not) */
+export const showsRows = (c?: Card) => !!c && c.kind !== 'topic' && !c.asText && !c.asImage;
+
+/** show a source next to a card on every board that has the card; returns the new places */
+async function placeBeside(src: string, targetId: string) {
   const target = ref(targetId);
+  const made: string[] = [];
   for (const b of await db.boardCards.filter((b) => b.ref === target).toArray()) {
-    if (await db.boardCards.get(boardId(b.netId, ref(src)))) continue;
+    const id = boardId(b.netId, ref(src));
+    if (await db.boardCards.get(id)) continue;
     const spot = await freeSpot(b.netId, 'source', { x: b.x - 300, y: b.y });
     await placeCard(b.netId, src, spot.x, spot.y);
-    if (b.regions) await db.boardCards.update(boardId(b.netId, ref(src)), { regions: b.regions }); // on a map: in the same regions
+    if (b.regions) await db.boardCards.update(id, { regions: b.regions }); // on a map: in the same regions
+    made.push(id);
   }
+  return made;
+}
+
+/**
+ * attach a paper to an understanding card: the excerpt becomes a row of that card, or the wording cited by the entry `row`.
+ * inside: kept in the card as a small tag; else the paper's source card stands next to it, joined by a line
+ */
+export async function attachPaper(paper: Paper, targetId: string, excerpt = '', page?: number, tone?: 'refutes', opts: { row?: string; inside?: boolean } = {}) {
+  const src = await sourceCardFor(paper);
+  const text = excerpt.trim();
+  const asQuote = !!opts.row || (opts.inside && !showsRows(await db.cards.get(targetId)));
+  const toRow = opts.row ?? (text && !asQuote ? await addRow(targetId, text, page) : undefined);
+  if (opts.inside) {
+    await addCite(src, targetId, { toRow, page, quote: asQuote ? text : undefined, tone });
+    return src;
+  }
+  const id = await linkCards(src, targetId, { toRow, tone });
+  if (id && opts.row && text) await updateLink(id, { quote: text, page });
+  await placeBeside(src, targetId);
   return src;
+}
+
+// ---------- citations kept inside a card ----------
+export async function addCite(src: string, to: string, opts: { toRow?: string; page?: number; quote?: string; tone?: 'refutes' } = {}) {
+  if (src === to) return null;
+  const same = (l: CardLink) => !!l.inside && l.to === to && (l.toRow ?? '') === (opts.toRow ?? '') && (l.page ?? 0) === (opts.page ?? 0) && (l.quote ?? '') === (opts.quote ?? '');
+  const dup = await db.cardLinks.where('from').equals(src).filter(same).first();
+  if (dup) return dup.id;
+  const link: CardLink = { id: nanoid(), from: src, to, label: '', inside: true, createdAt: Date.now() };
+  if (opts.toRow) link.toRow = opts.toRow;
+  if (opts.page) link.page = opts.page;
+  if (opts.quote) link.quote = opts.quote;
+  if (opts.tone) link.tone = opts.tone;
+  await db.cardLinks.put(link);
+  return link.id;
+}
+
+/**
+ * a source card taken into a card (or one of its entries): the lines between the two become tags, a new tag is made when none was there.
+ * On this board the source card goes away unless lines still join it to other cards. Returns how to take it all back.
+ */
+export async function takeIn(netId: string, src: string, to: string, row?: string) {
+  return db.transaction('rw', db.cards, db.cardLinks, db.boardCards, async () => {
+    const [s, target] = await Promise.all([db.cards.get(src), db.cards.get(to)]);
+    const all = await db.cardLinks.filter((l) => l.from === src || l.to === src).toArray();
+    const mine = all.filter((l) => !l.inside && l.from === src && l.to === to);
+    for (const l of mine) {
+      const said = s?.rows.find((r) => r.id === l.fromRow); // a line from one of the source's own excerpts
+      const toRow = l.toRow ?? row;
+      const page = l.page ?? said?.page ?? target?.rows.find((r) => r.id === l.toRow)?.page;
+      await db.cardLinks.update(l.id, { inside: true, toRow, page, quote: l.quote ?? (said?.text || undefined) });
+    }
+    const there = (l: CardLink) => l.from === src && l.to === to && ((l.toRow ?? '') === (row ?? '') || (mine.includes(l) && !l.toRow));
+    const made = all.some(there) ? null : await addCite(src, to, { toRow: row });
+    const place = boardId(netId, ref(src));
+    const old = await db.boardCards.get(place);
+    const onBoard = new Set((await db.boardCards.where('netId').equals(netId).toArray()).map((b) => (b.ref.startsWith('c:') ? b.ref.slice(2) : b.id)));
+    const busy = all.some((l) => !l.inside && !mine.includes(l) && onBoard.has(l.from === src ? l.to : l.from));
+    if (old && !busy) await db.boardCards.delete(place);
+    return () =>
+      db.transaction('rw', db.cardLinks, db.boardCards, async () => {
+        if (made) await db.cardLinks.delete(made);
+        await db.cardLinks.bulkPut(mine);
+        if (old) await db.boardCards.put(old);
+      });
+  });
+}
+
+/** a tag turned into a source card of its own with a line; returns how to take it back */
+export async function takeOut(l: CardLink) {
+  await db.cardLinks.update(l.id, { inside: undefined });
+  const made = await placeBeside(l.from, l.to);
+  return async () => {
+    await db.cardLinks.update(l.id, { inside: true });
+    await db.boardCards.bulkDelete(made);
+  };
 }
 
 /** Markdown outline of a board: outputs → understanding cards → their points, with [@citeKey] of the sources feeding them */
@@ -192,19 +269,23 @@ export async function boardMarkdown(netId: string) {
   const links = await db.cardLinks.toArray();
   const papers = new Map((await db.papers.toArray()).map((p) => [p.id, p]));
   const byId = new Map(cards.map((c) => [c.id, c]));
-  const cite = (srcId: string) => {
-    const s = byId.get(srcId) ?? undefined;
+  // citations inside cards name sources that need not stand on the board
+  const inside = links.filter((l) => l.inside && byId.has(l.to));
+  const cited = new Map((await db.cards.bulkGet([...new Set(inside.map((l) => l.from))])).filter(Boolean).map((c) => [c!.id, c!]));
+  const cite = (l: CardLink) => {
+    const s = l.inside ? cited.get(l.from) : byId.get(l.from);
     const p = s?.paperId ? papers.get(s.paperId) : undefined;
-    return p ? `[@${p.citeKey}]` : s ? `(${s.title})` : '';
+    const pg = l.inside && l.page ? `, p. ${l.page}` : '';
+    return p ? `[@${p.citeKey}${pg}]` : s ? `(${s.title}${pg})` : '';
   };
   const out: string[] = [];
   const concept = (c: Card, level: number) => {
     out.push(`${'#'.repeat(level)} ${c.title || t('（无标题）')}`, '');
     if (c.note) out.push(c.note, '');
-    const srcIn = links.filter((l) => l.to === c.id && !l.toRow && byId.get(l.from)?.kind === 'source').map((l) => cite(l.from));
+    const srcIn = links.filter((l) => l.to === c.id && (!l.toRow || c.asText) && (l.inside || byId.get(l.from)?.kind === 'source')).map(cite).filter(Boolean);
     if (srcIn.length) out.push(t('来源：') + srcIn.join(' '), '');
     for (const r of c.asText ? [] : c.rows) {
-      const cs = links.filter((l) => l.to === c.id && l.toRow === r.id).map((l) => cite(l.from)).filter(Boolean);
+      const cs = links.filter((l) => l.to === c.id && l.toRow === r.id).map(cite).filter(Boolean);
       out.push(`- ${r.text}${cs.length ? ' ' + cs.join(' ') : ''}`);
     }
     if (c.rows.length) out.push('');
@@ -213,7 +294,9 @@ export async function boardMarkdown(netId: string) {
   const used = new Set<string>();
   for (const o of outputs) {
     out.push(`# ${o.title || t('（无标题）')}`, '');
-    for (const l of links.filter((l) => l.to === o.id)) {
+    const own = inside.filter((l) => l.to === o.id).map(cite).filter(Boolean);
+    if (own.length) out.push(t('来源：') + own.join(' '), '');
+    for (const l of links.filter((l) => l.to === o.id && !l.inside)) {
       const c = byId.get(l.from);
       if (c && c.kind !== 'source' && !isList(c.kind)) (concept(c, 2), used.add(c.id));
     }

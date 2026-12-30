@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { db } from '../db';
-import { attachPaper, createCard, defaultKind, deleteLink, freeSpot, kindLabel, placeCard, sourceIdFor, updateLink } from '../lib/cards';
+import { attachPaper, createCard, defaultKind, deleteLink, freeSpot, kindLabel, placeCard, showsRows, sourceIdFor, updateLink } from '../lib/cards';
 import { useCardTypes } from '../lib/cardTypes';
 import { useStore } from '../store';
 import Icon from './Icon';
@@ -32,6 +32,8 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
   const [excerpt, setExcerpt] = useState('');
   const [page, setPage] = useState<number | undefined>();
   const [refutes, setRefutes] = useState(false);
+  const [row, setRow] = useState(''); // an entry of the chosen card the citation goes to ('' = the excerpt becomes a new entry)
+  const [inside, setInside] = useState(() => localStorage.getItem('rr.citeInside') !== '0');
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -44,6 +46,8 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
   const byId = new Map(cards.map((c) => [c.id, c]));
   const targets = cards.filter((c) => c.id !== src && c.kind !== 'source').sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.updatedAt - a.updatedAt);
   const choice = target || (targets.length ? '' : NEW);
+  const picked = byId.get(choice);
+  const rowsOf = picked && showsRows(picked) ? picked.rows.filter((r) => r.text) : [];
 
   const add = async () => {
     if (!paper) return;
@@ -55,8 +59,9 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
       await placeCard(qNet, id, s.x, s.y);
     }
     if (!id) return;
-    await attachPaper(paper, id, excerpt, page, refutes ? 'refutes' : undefined);
+    await attachPaper(paper, id, excerpt, page, refutes ? 'refutes' : undefined, { row: rowsOf.some((r) => r.id === row) ? row : undefined, inside });
     setTarget('');
+    setRow('');
     setNewTitle('');
     setExcerpt('');
     setPage(undefined);
@@ -83,11 +88,12 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
               <div className="pq-path">{kindLabel(c.kind)}</div>
               <div className="pq-q" onClick={() => show(c.id)} title={t('在卡片网络中查看')}>{c.title || t('（无标题）')}</div>
               {row && <div className="pc-row">“{row.text}”</div>}
+              {l.quote && <div className="cite-quote">{l.quote}</div>}
               <div className="pq-row">
                 <button className={'pq-role' + (l.tone === 'refutes' ? ' on refutes' : '')} onClick={() => updateLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' })}>{t('反驳 / 质疑')}</button>
-                {row?.page && onJump && <button className="link-btn small" onClick={() => onJump(row.page!)}>p.{row.page}</button>}
+                {(l.page ?? row?.page) && onJump && <button className="link-btn small" onClick={() => onJump((l.page ?? row?.page)!)}>p.{l.page ?? row?.page}</button>}
                 <div className="spacer" />
-                <button className="mini" title={t('删除连线')} onClick={() => deleteLink(l.id)}><Icon name="x" size={13} /></button>
+                <button className="mini" title={l.inside ? t('移除这条引文') : t('删除连线')} onClick={() => deleteLink(l.id)}><Icon name="x" size={13} /></button>
               </div>
             </div>
           );
@@ -96,7 +102,7 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
       {open ? (
         <div className="pq-form">
           <div className="pq-form-title">{t('加入卡片')}</div>
-          <select value={choice} onChange={(e) => setTarget(e.target.value)}>
+          <select value={choice} onChange={(e) => (setTarget(e.target.value), setRow(''))}>
             {targets.length > 0 && <option value="" disabled>{t('选择卡片…')}</option>}
             {KINDS.filter((k) => k !== 'source').map((k) => {
               const ts = targets.filter((c) => c.kind === k);
@@ -109,7 +115,16 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
             <option value={NEW}>{t('＋ 新卡片…')}</option>
           </select>
           {choice === NEW && <input autoFocus value={newTitle} placeholder={t('卡片标题，例如：街路景观的连续性')} onChange={(e) => setNewTitle(e.target.value)} />}
-          <textarea rows={3} value={excerpt} placeholder={t('摘录或结论（成为卡片的一条；可留空）')} onChange={(e) => setExcerpt(e.target.value)} />
+          {rowsOf.length > 0 && (
+            <select value={row} onChange={(e) => setRow(e.target.value)} title={t('附到哪一条')}>
+              <option value="">{excerpt.trim() ? t('摘录成为新的一条') : t('附到整张卡片')}</option>
+              <optgroup label={t('附到已有的一条')}>
+                {rowsOf.map((r) => <option key={r.id} value={r.id}>{r.text.slice(0, 60)}</option>)}
+              </optgroup>
+            </select>
+          )}
+          <textarea rows={3} value={excerpt} placeholder={row ? t('原文（可留空）') : t('摘录或结论（成为卡片的一条；可留空）')} onChange={(e) => setExcerpt(e.target.value)} />
+          <label className="row gap small"><input type="checkbox" checked={inside} onChange={(e) => (setInside(e.target.checked), localStorage.setItem('rr.citeInside', e.target.checked ? '1' : '0'))} /> {t('引文附在卡片里（小标签），不另放引文卡片')}</label>
           <label className="row gap small"><input type="checkbox" checked={refutes} onChange={(e) => setRefutes(e.target.checked)} /> {t('反驳 / 质疑（红线）')}</label>
           {page && <div className="muted small">{t('来自第 {p} 页', { p: page })}</div>}
           <div className="row gap end">

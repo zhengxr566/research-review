@@ -272,7 +272,7 @@ export default function MapBoard({ net, map, cards, links, regionsOf, region, se
   const between = useMemo(() => {
     const m = new Map<string, [string, string]>();
     for (const l of links)
-      for (const a of regionsOf.get(l.from) ?? []) for (const b of regionsOf.get(l.to) ?? []) if (a !== b) m.set([a, b].sort().join('|'), [a, b]);
+      if (!l.inside) for (const a of regionsOf.get(l.from) ?? []) for (const b of regionsOf.get(l.to) ?? []) if (a !== b) m.set([a, b].sort().join('|'), [a, b]);
     return [...m.values()];
   }, [links, regionsOf]);
 

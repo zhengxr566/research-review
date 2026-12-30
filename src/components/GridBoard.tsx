@@ -4,12 +4,14 @@ import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { drawBoardImage, safeScale } from '../lib/boardImage';
 import { db, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
-import { addFrame, addRow, safeUrl, cardColor, TOPIC_COLORS, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, snap, updateCard, updateLink, updateRow } from '../lib/cards';
+import { addFrame, addRow, safeUrl, cardColor, TOPIC_COLORS, cardW, createCard, deleteCard, defaultKind, freeSpot, deleteLink, deleteRow, GRID, isList, kindLabel, linkCards, placeCard, removeFromBoard, showsRows, snap, takeIn, takeOut, updateCard, updateLink, updateRow } from '../lib/cards';
 import { typeOf, useCardTypes } from '../lib/cardTypes';
 import { firstImage, imageHeight, setCardImage } from '../lib/cardImages';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
 import { primeKeyboard as holdKeyboard } from '../lib/keyboard';
+import { CITE_H, citeLabel, citesByPlace, layoutRow, layoutTags, type TagLayout } from '../lib/cites';
+import { CitePop, CiteTags } from './Cites';
 import { t } from '../i18n';
 
 export const DT_CARD = 'application/x-rr-card';
@@ -130,6 +132,9 @@ interface Box {
   head: number; // height above the content: HEAD, or HEAD_NONE without a title
   noteLines?: number; // topic cards: lines of the note, shown above the list
   listTop?: number; // where the list starts: under the title and the note
+  cites?: TagLayout; // citations of the whole card: tags under the title and the note
+  rowCites?: Map<string, TagLayout>; // citations of single entries
+  rowTops?: number[]; // where each entry starts, from the top of the entries (one with tags below it is taller)
   imgH?: number; // picture cards: the picture's height
 }
 interface Pt {
@@ -180,7 +185,7 @@ function styleOf(l: CardLink, from: Card, to: Card) {
 export default function GridBoard({
   netId,
   cards,
-  links,
+  links: allLinks,
   paperMap,
   selected,
   onSelect,
@@ -200,6 +205,12 @@ export default function GridBoard({
   filter: string;
   viewOnly?: boolean; // look only: drag to move around, tap a card to read it; nothing is changed
 }) {
+  // citations kept inside cards are tags, not lines: everything about lines below leaves them out
+  const links = useMemo(() => allLinks.filter((l) => !l.inside), [allLinks]);
+  const cites = useMemo(() => citesByPlace(allLinks, cards), [allLinks, cards]);
+  const [citePop, setCitePop] = useState<{ card: string; row: string; at: DOMRect } | null>(null);
+  /** a source card held over another card: letting go puts it inside, on that entry or on the whole card */
+  const [takeTo, setTakeTo] = useState<{ card: string; row?: string } | null>(null);
   const showMenu = useMenu((s) => s.show);
   const types = useCardTypes((s) => s.types);
   const setStatus = useStore((s) => s.setStatus);
@@ -341,30 +352,48 @@ export default function GridBoard({
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
       const txt = isText(card);
       const img = isImg(card);
-      const rowsH = card.kind === 'topic' || txt || img ? 0 : (card.rows.length + 1) * ROW;
       const sz = sizeDrag?.id === card.id ? sizeDrag : b;
+      const inner = (sz.w ?? cardW(card.kind)) - 14;
+      const tagsOf = (row: string) => cites.get(card.id + '|' + row)?.map((l) => ({ l, text: citeLabel(l, cards, paperMap) }));
+      // entries not shown (text or picture form): their citations count for the whole card
+      const whole = only ? [] : [...(tagsOf('') ?? []), ...(showsRows(card) ? [] : card.rows.flatMap((r) => tagsOf(r.id) ?? []))];
+      const cardTags = whole.length ? layoutTags(whole, inner - 8, 3) : undefined;
+      const citeH = cardTags ? cardTags.lines * CITE_H + 6 : 0;
+      const rowCites = new Map<string, TagLayout>();
+      const rowTops: number[] = [];
+      let rowsH = 0;
+      if (showsRows(card)) {
+        for (const r of card.rows) {
+          const its = tagsOf(r.id);
+          const lay = its && layoutRow(r.text, its, inner - 22);
+          if (lay) rowCites.set(r.id, lay);
+          rowTops.push(rowsH);
+          rowsH += ROW + (lay && !lay.inline ? CITE_H : 0);
+        }
+        rowsH += ROW;
+      }
       const imgH = img ? imageHeight(card, sz.w ?? cardW(card.kind)) : 0;
       const nl = only ? 0 : card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
       const urlH = !only && cardUrl(card) ? URL_H : 0;
-      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + urlH + (img ? imgH + 8 : 0) + 8;
+      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + citeH + urlH + (img ? imgH + 8 : 0) + 8;
       const head = card.noTitle && !only ? HEAD_NONE : HEAD;
       const titleH = only ? noteLines(card.title || ' ', (sz.w ?? cardW(card.kind)) * 0.75, 4) * 24 + 36 : 0; // ~16px text: 3/4 of the 12px estimate per line
       const need = Math.ceil(Math.max(only ? Math.max(80, titleH) : card.noTitle || img ? 40 : minH(card.kind), only ? 0 : head + body) / GRID) * GRID;
       const h = sz.h ? Math.max(head + 20, snap(sz.h)) : need;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : groupDrag?.ids.has(card.id) ? { x: b.x + groupDrag.dx, y: b.y + groupDrag.dy } : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, listTop: head + noteH, head, imgH });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, listTop: head + noteH + citeH, head, imgH, cites: cardTags, rowCites, rowTops });
     }
     return out;
-  }, [placed, cards, links, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch, paperMap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placed, cards, links, cites, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch, paperMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowY = (b: Box, rowId?: string) => {
     if (!rowId || isText(b.card) || isImg(b.card)) return null;
     const i = b.card.rows.findIndex((r) => r.id === rowId);
     if (i < 0) return null;
-    const base = b.head + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
-    return Math.min(b.y + base + i * ROW + ROW / 2, b.y + b.h - 10);
+    const base = b.head + (b.cites ? b.cites.lines * CITE_H + 6 : 0) + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
+    return Math.min(b.y + base + (b.rowTops?.[i] ?? i * ROW) + ROW / 2, b.y + b.h - 10);
   };
 
   // ---- drag a line's middle segment / a card's corner ----
@@ -797,7 +826,7 @@ export default function GridBoard({
         cardName: (id) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? ''),
         paperTitle: (c) => (c.paperId ? paperMap.get(c.paperId)?.title ?? t('（文献已删除）') : undefined),
         marker: (m) => markers[m] ?? markers.darkBig,
-        geo: { HEAD, ROW, BULLET, INFO, NOTE_LINE },
+        geo: { HEAD, ROW, BULLET, INFO, NOTE_LINE, CITE_H },
         images,
       },
       scale,
@@ -875,6 +904,18 @@ export default function GridBoard({
     if (!c.rows.length) primeKeyboard();
     setEditing({ card: c.id, row: c.rows[0]?.id ?? (await addRow(c.id)) });
   };
+  /** the card (and entry) at world point w that can take a source card in */
+  const takerAt = (w: Pt, src: string) => {
+    const hit = [...boxes.values()].reverse().find((x) => x.id !== src && x.card.kind !== 'source' && w.x >= x.x && w.x <= x.x + x.w && w.y >= x.y && w.y <= x.y + x.h);
+    if (!hit) return null;
+    const row = hit.card.rows.find((r) => { const y = rowY(hit, r.id); return y !== null && w.y >= y - ROW / 2 && w.y < y + ROW / 2 + (hit.rowCites?.has(r.id) && !hit.rowCites.get(r.id)!.inline ? CITE_H : 0); });
+    return { card: hit.id, row: row?.id };
+  };
+  const takeCardIn = async (src: string, to: { card: string; row?: string }) => {
+    undoStack.current.push(await takeIn(netId, src, to.card, to.row));
+    setMulti(new Set()), onSelect(to.card);
+    setStatus(t('引文已放进卡片（Ctrl+Z 撤销）')), setTimeout(() => setStatus(''), 2500);
+  };
   const cardDown = (e: React.PointerEvent, b: Box) => {
     if (viewOnly) return;
     if (e.button !== 0 || (e.target as HTMLElement).closest('textarea, input, button, .gb-handle, .gb-size')) return;
@@ -897,14 +938,18 @@ export default function GridBoard({
     if (selected !== b.id) onSelect(b.id);
     const k = viewRef.current.k;
     let last = { x: b.x, y: b.y };
+    let taker: { card: string; row?: string } | null = null;
     track(
       e,
       (ev) => {
+        if (!group && b.card.kind === 'source') setTakeTo((taker = takerAt(toWorld(ev.clientX, ev.clientY), b.id)));
         last = { x: snap(b.x + (ev.clientX - e.clientX) / k), y: snap(b.y + (ev.clientY - e.clientY) / k) };
         if (group) setGroupDrag({ ids: new Set(group.map((g) => g.id)), dx: last.x - b.x, dy: last.y - b.y });
         else setDragPos({ id: b.id, ...last });
       },
       async (_ev, moved) => {
+        setTakeTo(null);
+        if (moved && taker) return void (await takeCardIn(b.id, taker), setDragPos(null));
         if (group) {
           const dx = last.x - b.x, dy = last.y - b.y;
           if (moved && (dx || dy)) (await remember('boardCards', group.map((g) => g.ref)), await savePositions(netId, group.map((g) => ({ ref: 'c:' + g.id, x: g.x + dx, y: g.y + dy }))));
@@ -1010,6 +1055,8 @@ export default function GridBoard({
     if (!id || !cards.has(id)) return;
     e.preventDefault();
     const w = toWorld(e.clientX, e.clientY);
+    const taker = cards.get(id)!.kind === 'source' ? takerAt(w, id) : null;
+    if (taker) return void takeCardIn(id, taker);
     await placeCard(netId, id, w.x - 40, w.y - 20);
     onSelect(id);
   };
@@ -1079,7 +1126,7 @@ export default function GridBoard({
     e.preventDefault();
     e.stopPropagation();
     const r = c.rows.find((x) => x.id === rowId);
-    const src = c.kind === 'source' ? c : links.filter((l) => l.to === c.id && l.toRow === rowId).map((l) => cards.get(l.from)).find((x) => x?.paperId);
+    const src = c.kind === 'source' ? c : allLinks.filter((l) => l.to === c.id && l.toRow === rowId).map((l) => cards.get(l.from)).find((x) => x?.paperId);
     showMenu(e, [
       { label: t('编辑条目'), onClick: () => setEditing({ card: c.id, row: rowId }) },
       ...(src?.paperId && paperMap.get(src.paperId)?.hasFile ? [{ label: r?.page ? t('打开 PDF 第 {p} 页', { p: r.page }) : t('阅读 PDF'), onClick: () => onOpenPdf(src.paperId!, r?.page) }] : []),
@@ -1250,7 +1297,7 @@ export default function GridBoard({
       <div
         key={c.id}
         data-card={c.id}
-        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle && !isTitleOnly(c) ? ' notitle' : '') + (isTitleOnly(c) ? ' titleonly' : '')}
+        className={'gb-card gb-' + c.kind + ' k-' + c.kind + (sel ? ' sel' : '') + (near.has(c.id) && !sel ? ' near' : '') + (dragPos?.id === c.id || groupDrag?.ids.has(c.id) ? ' dragging' + (takeTo ? ' entering' : '') : '') + (takeTo?.card === c.id ? (takeTo.row ? ' taking-row' : ' taking') : '') + (matches(c) ? '' : ' faded') + (b.clip ? ' clip' : '') + (c.noTitle && !isTitleOnly(c) ? ' notitle' : '') + (isTitleOnly(c) ? ' titleonly' : '')}
         style={{ left: b.x, top: b.y, width: b.w, height: b.h, ['--tc' as string]: cardColor(c) }}
         onPointerDown={(e) => cardDown(e, b)}
         onDoubleClick={(e) => (e.stopPropagation(), void startEdit(c, !(e.target as HTMLElement).closest('.gb-head')))}
@@ -1300,6 +1347,7 @@ export default function GridBoard({
             {c.note.trim() || <i className="gb-ph">{t('双击写笔记')}</i>}
           </div>
         ) : null}
+        {b.cites && <CiteTags layout={b.cites} className="whole" onOpen={(at) => setCitePop({ card: c.id, row: '', at })} />}
         {b.bullets.length > 0 && (
           <ul className="gb-bullets">
             {b.bullets.map((l) => (
@@ -1312,7 +1360,7 @@ export default function GridBoard({
         {isImg(c) && <BoardImage card={c} height={b.imgH ?? 72} onOpen={setLightbox} />}
         {(c.kind === 'topic' || txt || isImg(c) ? [] : c.rows).map((r) =>
           editing?.card === c.id && editing.row === r.id ? (
-            <div key={r.id} className="gb-row editing">
+            <div key={r.id} className="gb-row editing" style={b.rowCites?.has(r.id) && !b.rowCites.get(r.id)!.inline ? { marginBottom: CITE_H + 2 } : undefined}>
               <InlineEdit
                 value={r.text}
                 placeholder={t('输入条目，Enter 下一条')}
@@ -1329,13 +1377,13 @@ export default function GridBoard({
             <div
               key={r.id}
               data-row={r.id}
-              className={'gb-row' + (fedRows.has(c.id + '|' + r.id) ? ' fed' : '')}
+              className={'gb-row' + (fedRows.has(c.id + '|' + r.id) ? ' fed' : '') + (b.rowCites?.has(r.id) ? (b.rowCites.get(r.id)!.inline ? ' cited' : ' cited two') : '') + (takeTo?.card === c.id && takeTo.row === r.id ? ' take' : '')}
               title={r.text + (r.page ? `  (p.${r.page})` : '')}
               onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id, row: r.id }))}
               onContextMenu={(e) => rowMenu(e, c, r.id)}
             >
               <span>{r.text}</span>
-              {r.page ? <em>p.{r.page}</em> : null}
+              {b.rowCites?.has(r.id) ? <CiteTags layout={b.rowCites.get(r.id)!} className="ofrow" onOpen={(at) => setCitePop({ card: c.id, row: r.id, at })} /> : r.page ? <em>p.{r.page}</em> : null}
               <span className="gb-handle row" title={t('从这一条拖出连线')} onPointerDown={(e) => handleDown(e, c.id, r.id)} />
             </div>
           ),
@@ -1503,6 +1551,26 @@ export default function GridBoard({
           <button className="danger" onClick={() => (bar.card.kind === 'note' ? void dropNote(bar.id) : (void unplace(bar.id), onSelect(null)))}><Icon name="trash" size={16} />{bar.card.kind === 'note' ? t('删除') : t('移除')}</button>
           <button onClick={(e) => cardMenu(e, bar)}><Icon name="more" size={16} />{t('更多')}</button>
         </FloatBar>
+      )}
+      {citePop && (() => {
+        const c = cards.get(citePop.card);
+        const at = (row: string) => cites.get(citePop.card + '|' + row) ?? [];
+        const list = [...at(citePop.row), ...(c && !citePop.row && !showsRows(c) ? c.rows.flatMap((r) => at(r.id)) : [])];
+        return list.length ? (
+          <CitePop
+            at={citePop.at}
+            list={list}
+            maps={{ cards, paperMap, onOpenPdf }}
+            viewOnly={viewOnly}
+            onClose={() => setCitePop(null)}
+            onEdit={() => onSelect(citePop.card)}
+            onTakeOut={async (l) => undoStack.current.push(await takeOut(l))}
+            onRemove={(l) => dropLink(l.id)}
+          />
+        ) : null;
+      })()}
+      {takeTo && (
+        <div className="gb-place-hint">{takeTo.row ? t('松开：把引文附到这一条') : t('松开：把引文附到整张卡片')}</div>
       )}
       {linkFrom && (
         <div className="gb-place-hint gb-export-hint" onPointerDown={(e) => e.stopPropagation()}>

@@ -1316,3 +1316,37 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .cp-colors .gb-fc { width: 18px; height: 18px; min-width: 0; flex: none; }
 .ctx-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 @media (pointer: coarse) { .cp-colors { gap: 12px; } .cp-colors .gb-fc { width: 26px; height: 26px; } }
+
+/* citations kept inside a card: small tags after its entries or under its note */
+.gb-cites { position: relative; display: block; flex: none; }
+.gb-cites.whole { margin: 3px 4px; }
+.gb-cite { box-sizing: border-box; height: 16px; min-height: 0; padding: 0 6px; border: 0; border-radius: 3px; background: color-mix(in srgb, #2e7566 14%, #fff); color: #2e7566; font-size: 10.5px; font-weight: 400; line-height: 16px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.gb-cites .gb-cite { position: absolute; }
+.gb-cite:hover { background: color-mix(in srgb, #2e7566 26%, #fff); }
+.gb-cite.refutes, .cite-item.refutes .gb-cite { background: color-mix(in srgb, #a9473f 14%, #fff); color: #a9473f; }
+.gb-row.cited > span:first-child { flex: 0 1 auto; }
+.gb-row.cited .gb-cites { height: 18px; }
+.gb-row.two { display: block; height: 40px; }
+.gb-row.two::before, .gb-row.two > .gb-handle { top: 11px; }
+.gb-row.two > span:first-child { display: block; line-height: 20px; }
+.gb-row.take { background: color-mix(in srgb, #2e7566 16%, #fff); box-shadow: inset 0 0 0 1.5px #2e7566; }
+.gb-card.taking { box-shadow: 0 0 0 3px color-mix(in srgb, #2e7566 55%, #fff); }
+.gb-card.dragging.entering { opacity: .45; }
+.cite-pop { position: fixed; z-index: 60; box-sizing: border-box; width: 340px; max-width: calc(100vw - 16px); max-height: 60vh; overflow: auto; padding: 4px 12px; background: #fff; border: 1px solid #deded9; border-radius: 6px; box-shadow: 0 10px 28px rgba(20,30,40,.16); font-size: 12.5px; }
+.cite-pop .cite-item { padding: 8px 0; }
+.cite-pop .cite-item + .cite-item { border-top: 1px solid #eeebe5; }
+.cite-quote { margin: 4px 0; padding-left: 8px; border-left: 2px solid color-mix(in srgb, #2e7566 45%, #fff); color: #57534c; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cite-item.refutes .cite-quote { border-left-color: color-mix(in srgb, #a9473f 45%, #fff); }
+.cite-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.cite-acts button:not(.mini) { padding: 2px 8px; font-size: 12px; }
+.cite-list { width: 100%; }
+.cite-line { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.cite-line .gb-cite { max-width: 75%; height: 19px; line-height: 19px; font-size: 11.5px; }
+.cite-form { margin: 4px 0 8px; }
+.cite-form textarea { width: 100%; box-sizing: border-box; }
+.cite-page { width: 52px; }
+.cite-form .row { flex-wrap: wrap; align-items: center; }
+.cite-form label { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; margin: 0; white-space: nowrap; width: auto; }
+.cite-form input.cite-page { width: 52px; flex: none; padding: 2px 6px; }
+.cite-form input[type=checkbox] { width: auto; margin: 0; }
+.cite-form button { padding: 2px 8px; font-size: 12px; }

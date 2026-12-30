@@ -56,7 +56,7 @@ export default function CardTable({
           {rows.map((c) => {
             const p = c.paperId ? paperMap.get(c.paperId) : undefined;
             const off = onBoard && !onBoard.has(c.id);
-            const nLinks = links.filter((l) => (l.to === c.id && cards.has(l.from)) || (l.from === c.id && cards.has(l.to))).length;
+            const nLinks = links.filter((l) => !l.inside && (l.to === c.id && cards.has(l.from)) || (l.from === c.id && cards.has(l.to))).length;
             return (
               <div
                 key={c.id}

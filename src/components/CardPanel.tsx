@@ -7,6 +7,8 @@ import { useCardTypes } from '../lib/cardTypes';
 import { addRow, cardColor, TOPIC_COLORS, cleanUrl, safeUrl, deleteCard, deleteLink, deleteRow, kindLabel, linkCards, moveRow, paperLabel, updateCard, updateLink, updateRow } from '../lib/cards';
 import { confirmDialog } from '../store';
 import Icon from './Icon';
+import { CiteList } from './Cites';
+import { citesByPlace } from '../lib/cites';
 import { PaperBibFields } from './PaperDetails';
 import { t } from '../i18n';
 
@@ -110,8 +112,11 @@ export default function CardPanel({
   const [target, setTarget] = useState('');
   const c = card;
   const p = c.paperId ? paperMap.get(c.paperId) : undefined;
-  const inc = links.filter((l) => l.to === c.id && cards.has(l.from));
+  const inc = links.filter((l) => l.to === c.id && cards.has(l.from) && !l.inside); // the citations inside have their own lists
   const outg = links.filter((l) => l.from === c.id && cards.has(l.to));
+  const cites = citesByPlace(links, cards);
+  const maps = { cards, paperMap, onOpenPdf };
+  const hiddenRows = c.kind === 'topic' || c.asText || c.asImage ? c.rows.flatMap((r) => cites.get(c.id + '|' + r.id) ?? []) : [];
   const name = (id: string) => (id.includes('|f:') ? t('注释框') : cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? ''));
   const rowText = (cardId: string, rowId?: string) => (rowId ? cards.get(cardId)?.rows.find((r) => r.id === rowId)?.text : undefined);
   const hits = paperQuery.trim()
@@ -126,6 +131,7 @@ export default function CardPanel({
       <div key={l.id} className={'cp-link ' + (cards.get(other)?.kind ?? '') + (l.tone === 'refutes' ? ' refutes' : '')}>
         <span className="cp-link-name" onClick={() => onSelect(other)}>{dir === 'in' ? '← ' : '→ '}{name(other)}</span>
         {here && <span className="muted small">{t('（本卡：{r}）', { r: here.slice(0, 24) })}</span>}
+        {l.inside && <span className="muted small">{t('（附在卡片里）')}</span>}
         {l.label && <span className="cp-link-label">{l.label}</span>}
         <div className="spacer" />
         <button className="mini" title={l.tone === 'refutes' ? t('取消「反驳 / 质疑」') : t('标为反驳 / 质疑（红线）')} onClick={() => updateLink(l.id, l.tone === 'refutes' ? { tone: undefined } : { tone: 'refutes' })}>{l.tone === 'refutes' ? '✕' : '±'}</button>
@@ -219,6 +225,7 @@ export default function CardPanel({
                 <button className="mini" disabled={i === c.rows.length - 1} onClick={() => moveRow(c.id, r.id, 1)}>↓</button>
                 <button className="mini" title={t('删除条目')} onClick={() => deleteRow(c.id, r.id)}><Icon name="x" size={12} /></button>
               </div>
+              {c.kind !== 'source' && <CiteList card={c} row={r.id} list={cites.get(c.id + '|' + r.id) ?? []} maps={maps} />}
             </div>
           ))}
           <button className="pq-add" onClick={() => addRow(c.id)}><Icon name="plus" size={13} /> {t('添加条目')}</button>
@@ -229,6 +236,13 @@ export default function CardPanel({
         <span>{c.asText && c.kind !== 'topic' ? t('文本笔记（显示在卡片上）') : t('笔记')}</span>
         <Field key={'n' + c.id} value={c.note} rows={c.asText && c.kind !== 'topic' ? 8 : 4} placeholder={t('对这张卡片的理解、疑问…')} onSave={(v) => updateCard(c.id, { note: v })} />
       </label>
+
+      {c.kind !== 'source' && (
+        <div className="field">
+          <span>{t('引文（整张卡片）')}</span>
+          <CiteList key={'c' + c.id} card={c} list={[...(cites.get(c.id + '|') ?? []), ...hiddenRows]} maps={maps} />
+        </div>
+      )}
 
       {!(c.kind === 'source' && p) && (
         <div className="field">
@@ -288,8 +302,10 @@ export function CardReader({ card: c, cards, links, paperMap, onSelect, onOpenPd
   const color = cardColor(c);
   const p = c.paperId ? paperMap.get(c.paperId) : undefined;
   const img = useLiveQuery(() => (c.asImage && c.image ? db.cardImages.get(c.image.id) : undefined), [c.asImage, c.image?.id]);
-  const inc = links.filter((l) => l.to === c.id && cards.has(l.from));
+  const inc = links.filter((l) => l.to === c.id && cards.has(l.from) && !l.inside);
   const outg = links.filter((l) => l.from === c.id && cards.has(l.to));
+  const cites = citesByPlace(links, cards);
+  const maps = { cards, paperMap, onOpenPdf };
   const url = [c.url, p?.url, p?.doi ? 'https://doi.org/' + p.doi : ''].find((u) => u && /^https?:\/\//i.test(u));
   const pdfOf = (rowId: string) => (c.kind === 'source' ? c : inc.filter((l) => l.toRow === rowId).map((l) => cards.get(l.from)).find((x) => x?.paperId))?.paperId;
   const linkRow = (l: CardLink, other: string, sign: string) => (
@@ -317,12 +333,19 @@ export function CardReader({ card: c, cards, links, paperMap, onSelect, onOpenPd
             return (
               <li key={r.id}>
                 {r.text} {r.page ? pid && paperMap.get(pid)?.hasFile ? <button className="link-btn small" onClick={() => onOpenPdf(pid, r.page)}>p.{r.page}</button> : <span className="muted small">p.{r.page}</span> : null}
+                {cites.has(c.id + '|' + r.id) && <CiteList card={c} list={cites.get(c.id + '|' + r.id)!} maps={maps} readOnly />}
               </li>
             );
           })}
         </ul>
       )}
       {c.note && <div className="cr-note">{c.note}</div>}
+      {cites.has(c.id + '|') && (
+        <div className="field">
+          <span>{t('引文（整张卡片）')}</span>
+          <CiteList card={c} list={cites.get(c.id + '|')!} maps={maps} readOnly />
+        </div>
+      )}
       {url && <a className="cr-url" href={url} target="_blank" rel="noreferrer"><Icon name="external" size={12} /> {url}</a>}
       {inc.length + outg.length > 0 && (
         <div className="field">

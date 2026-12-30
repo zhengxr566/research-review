@@ -200,6 +200,9 @@ export interface CardLink {
   bends?: Record<string, number>; // per board: where the line's middle segment was dragged to
   fromSide?: Side; // which side of the card the line leaves / enters (unset: chosen automatically)
   toSide?: Side;
+  inside?: boolean; // a citation kept inside the target card: a small tag there instead of a source card and a line
+  page?: number; // citations: the page of the source's PDF
+  quote?: string; // citations: the original wording
   createdAt: number;
 }
 
