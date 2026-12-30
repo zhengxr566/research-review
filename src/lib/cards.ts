@@ -3,6 +3,7 @@ import { nanoid } from 'nanoid';
 import { db, type BoardCard, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
 import { authorShort } from './citation';
 import { cardId as boardId } from './board';
+import { richMarkdown } from './rich';
 import { t } from '../i18n';
 import { typeOf } from './cardTypes';
 
@@ -281,7 +282,7 @@ export async function boardMarkdown(netId: string) {
   const out: string[] = [];
   const concept = (c: Card, level: number) => {
     out.push(`${'#'.repeat(level)} ${c.title || t('（无标题）')}`, '');
-    if (c.note) out.push(c.note, '');
+    if (c.note) out.push(richMarkdown(c.note), '');
     const srcIn = links.filter((l) => l.to === c.id && (!l.toRow || c.asText) && (l.inside || byId.get(l.from)?.kind === 'source')).map(cite).filter(Boolean);
     if (srcIn.length) out.push(t('来源：') + srcIn.join(' '), '');
     for (const r of c.asText ? [] : c.rows) {

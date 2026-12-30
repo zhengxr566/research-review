@@ -1,3 +1,4 @@
+import { plainText } from '../lib/rich';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { db, type CardKind } from '../db';
@@ -105,7 +106,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   const f = filter.trim().toLowerCase();
   const rows = allCards
     .filter((c) => (showAll || onBoard.has(c.id)) && (!kindFilter || c.kind === kindFilter))
-    .filter((c) => !f || (c.title + ' ' + c.note + ' ' + c.rows.map((r) => r.text).join(' ') + ' ' + (c.paperId ? paperMap.get(c.paperId)?.title ?? '' : '')).toLowerCase().includes(f))
+    .filter((c) => !f || (c.title + ' ' + plainText(c.note) + ' ' + c.rows.map((r) => r.text).join(' ') + ' ' + (c.paperId ? paperMap.get(c.paperId)?.title ?? '' : '')).toLowerCase().includes(f))
     .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (showAll ? b.updatedAt - a.updatedAt : (yOf.get(a.id) ?? 0) - (yOf.get(b.id) ?? 0)));
 
   const boardVisible = mode !== 'table';

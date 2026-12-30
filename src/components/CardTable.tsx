@@ -1,3 +1,4 @@
+import { RichText } from './Rich';
 import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import type { Card, CardLink, Paper } from '../db';
@@ -80,7 +81,7 @@ export default function CardTable({
                     {c.rows.length > (compact ? 2 : 3) && <li className="muted">{t('…共 {n} 条', { n: c.rows.length })}</li>}
                   </ul>
                 )}
-                {!c.rows.length && c.note && <div className="cg-note">{c.note}</div>}
+                {!c.rows.length && c.note && <div className="cg-note"><RichText text={c.note} /></div>}
                 <div className="cg-foot">
                   {!compact && <span>{(boardNames.get(c.id) ?? []).join('、')}</span>}
                   {off && onPlace && <button className="link-btn small" onClick={(e) => (e.stopPropagation(), onPlace(c.id))}>{placeLabel}</button>}

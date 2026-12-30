@@ -1,3 +1,4 @@
+import { RichText } from './Rich';
 import { useEffect, useState } from 'react';
 import type { Card, CardKind, MapFlow, QuestionNet } from '../db';
 import { cardColor, kindLabel, kinds } from '../lib/cards';
@@ -57,7 +58,7 @@ export default function RegionPanel({ net, map, region, cards, regionsOf, onPick
               {!viewOnly && region && <button className="mini" title={t('从这个区域移除（卡片仍在数据集里）')} onClick={(e) => (e.stopPropagation(), void takeFromRegion(net.id, c.id, region))}><Icon name="x" size={12} /></button>}
             </div>
             {!c.asText && c.rows.slice(0, 3).map((r) => <div key={r.id} className="rp-line">· {r.text}</div>)}
-            {(c.asText || !c.rows.length) && c.note && <div className="rp-line">{c.note}</div>}
+            {(c.asText || !c.rows.length) && c.note && <div className="rp-line"><RichText text={c.note} /></div>}
           </div>
         ))}
         {!here.length && <div className="muted small">{t('这个区域还没有卡片')}</div>}

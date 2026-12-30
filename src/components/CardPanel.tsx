@@ -9,6 +9,7 @@ import { confirmDialog } from '../store';
 import Icon from './Icon';
 import { CiteList } from './Cites';
 import { citesByPlace } from '../lib/cites';
+import { RichEdit, RichText } from './Rich';
 import { PaperBibFields } from './PaperDetails';
 import { t } from '../i18n';
 
@@ -232,10 +233,10 @@ export default function CardPanel({
         </div>
       )}
 
-      <label className="field">
+      <div className="field">
         <span>{c.asText && c.kind !== 'topic' ? t('文本笔记（显示在卡片上）') : t('笔记')}</span>
-        <Field key={'n' + c.id} value={c.note} rows={c.asText && c.kind !== 'topic' ? 8 : 4} placeholder={t('对这张卡片的理解、疑问…')} onSave={(v) => updateCard(c.id, { note: v })} />
-      </label>
+        <RichEdit key={'n' + c.id} value={c.note} className={'cp-note' + (c.asText && c.kind !== 'topic' ? ' tall' : '')} placeholder={t('对这张卡片的理解、疑问…')} onDone={(v) => v !== null && updateCard(c.id, { note: v })} />
+      </div>
 
       {c.kind !== 'source' && (
         <div className="field">
@@ -339,7 +340,7 @@ export function CardReader({ card: c, cards, links, paperMap, onSelect, onOpenPd
           })}
         </ul>
       )}
-      {c.note && <div className="cr-note">{c.note}</div>}
+      {c.note && <div className="cr-note"><RichText text={c.note} /></div>}
       {cites.has(c.id + '|') && (
         <div className="field">
           <span>{t('引文（整张卡片）')}</span>

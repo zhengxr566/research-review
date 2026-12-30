@@ -11,7 +11,9 @@ import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
 import { primeKeyboard as holdKeyboard } from '../lib/keyboard';
 import { CITE_H, citeLabel, citesByPlace, layoutRow, layoutTags, type TagLayout } from '../lib/cites';
+import { parseRich, plainText } from '../lib/rich';
 import { CitePop, CiteTags } from './Cites';
+import { RichEdit, RichText } from './Rich';
 import { t } from '../i18n';
 
 export const DT_CARD = 'application/x-rr-card';
@@ -106,15 +108,13 @@ const sideRoute = (a: Pt, sa: Side, b: Pt, sb: Side, A: { x: number; y: number; 
 
 /** lines a topic's note takes at width w (estimated: CJK characters ~12.5px, others ~6.8px at 12px) */
 const noteLines = (note: string, w: number, max = NOTE_MAX) => {
-  const text = note.trim();
-  if (!text) return 0;
+  if (!plainText(note).trim()) return 0;
   const inner = Math.max(60, w - 30);
   let n = 0;
-  for (const para of text.split('\n')) {
-    let px = 0;
-    for (const ch of para) px += /[\u2e80-\uffff]/.test(ch) ? 12.5 : 6.8;
-    n += Math.max(1, Math.ceil(px / inner));
-  }
+  let px = 0;
+  const line = () => ((n += Math.max(1, Math.ceil(px / inner))), (px = 0));
+  for (const r of parseRich(note.trim())) for (const ch of r.text) ch === '\n' ? line() : (px += /[\u2e80-\uffff]/.test(ch) ? 12.5 : r.b ? 7.3 : 6.8);
+  line();
   return Math.min(max, n);
 };
 const minH = (k: CardKind) => (k === 'source' || isList(k) ? 160 : 100);
@@ -1153,7 +1153,7 @@ export default function GridBoard({
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('textarea, input')) return;
+    if ((e.target as HTMLElement).closest('textarea, input, .rich')) return;
     const mod = e.ctrlKey || e.metaKey;
     if (viewOnly && mod) return;
     if (mod && e.key.toLowerCase() === 'z') return void (e.preventDefault(), undo());
@@ -1280,7 +1280,7 @@ export default function GridBoard({
   }, [links, boxes, frameBoxes, bendDrag, netId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const f = filter.trim().toLowerCase();
-  const matches = (c: Card) => !f || (c.title + ' ' + c.note + ' ' + c.rows.map((r) => r.text).join(' ')).toLowerCase().includes(f);
+  const matches = (c: Card) => !f || (c.title + ' ' + plainText(c.note) + ' ' + c.rows.map((r) => r.text).join(' ')).toLowerCase().includes(f);
   const near = new Set<string>();
   if (selected) for (const r of routes) if (r.l.from === selected || r.l.to === selected) (near.add(r.l.from), near.add(r.l.to));
   const fedRows = new Set(links.filter((l) => l.toRow && cards.get(l.from)?.kind === 'source').map((l) => l.to + '|' + l.toRow));
@@ -1341,10 +1341,10 @@ export default function GridBoard({
           </div>
         )}
         {editText ? (
-          <TextEdit value={c.note} placeholder={t('写笔记…（Ctrl+Enter 或点外面保存，Esc 取消）')} onDone={(v) => (setEditing(null), v !== null && v !== c.note && updateCard(c.id, { note: v }))} />
+          <RichEdit floating autoFocus className="gb-textedit" value={c.note} placeholder={t('写笔记…（Ctrl+Enter 或点外面保存，Esc 取消）')} onDone={(v) => (setEditing(null), v !== null && updateCard(c.id, { note: v }))} />
         ) : (c.kind === 'topic' || txt) && b.noteLines ? (
-          <div className={'gb-topicnote' + (txt ? ' gb-textnote' : '')} style={{ height: b.noteLines * NOTE_LINE + 12, WebkitLineClamp: b.noteLines }} title={c.note}>
-            {c.note.trim() || <i className="gb-ph">{t('双击写笔记')}</i>}
+          <div className={'gb-topicnote' + (txt ? ' gb-textnote' : '')} style={{ height: b.noteLines * NOTE_LINE + 12, WebkitLineClamp: b.noteLines }} title={plainText(c.note)}>
+            {plainText(c.note).trim() ? <RichText text={c.note.trim()} /> : <i className="gb-ph">{t('双击写笔记')}</i>}
           </div>
         ) : null}
         {b.cites && <CiteTags layout={b.cites} className="whole" onOpen={(at) => setCitePop({ card: c.id, row: '', at })} />}
@@ -1431,7 +1431,7 @@ export default function GridBoard({
       tabIndex={0}
       onPointerDown={bgDown}
       onDoubleClickCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('.gb-img') && e.stopPropagation() : undefined}
-      onContextMenuCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('a') && (e.preventDefault(), e.stopPropagation()) : (e) => touchRef.current && !(e.target as HTMLElement).closest('input, textarea') && (e.preventDefault(), e.stopPropagation())} // fingers: our own long press opens the menu
+      onContextMenuCapture={viewOnly ? (e) => !(e.target as HTMLElement).closest('a') && (e.preventDefault(), e.stopPropagation()) : (e) => touchRef.current && !(e.target as HTMLElement).closest('input, textarea, .rich-edit') && (e.preventDefault(), e.stopPropagation())} // fingers: our own long press opens the menu
       onClickCapture={viewOnly ? (e) => (panned.current || pinched.current) && !(e.target as HTMLElement).closest('.gb-zoom, .gb-export-hint, .gb-lightbox') && (e.preventDefault(), e.stopPropagation()) : undefined}
       onDoubleClick={bgDouble}
       onKeyDown={onKey}
@@ -1611,34 +1611,6 @@ export default function GridBoard({
 }
 
 /** in-place editor: Enter saves (and asks for the next row), Esc cancels, clicking away saves */
-/** multi-line editor for a card in text form */
-function TextEdit({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone: (v: string | null) => void }) {
-  const [v, setV] = useState(value);
-  const done = useRef(false);
-  const finish = (r: string | null) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(r);
-  };
-  return (
-    <textarea
-      className="gb-textedit"
-      autoFocus
-      value={v}
-      placeholder={placeholder}
-      onChange={(e) => setV(e.target.value)}
-      onPointerDown={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-      onBlur={() => finish(v)}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape') finish(null);
-        else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) finish(v);
-      }}
-    />
-  );
-}
-
 /** the picked card's tools, beside the card at a finger's size whatever the zoom; always inside the board */
 function FloatBar({ x, top, bottom, children }: { x: number; top: number; bottom: number; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);

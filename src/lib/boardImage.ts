@@ -4,6 +4,7 @@
  * so text and lines stay sharp at any scale.
  */
 import type { TagLayout } from './cites';
+import { HILITE, parseRich, type Run } from './rich';
 import type { Card, CardLink } from '../db';
 
 type Pt = { x: number; y: number };
@@ -64,6 +65,40 @@ const wrap = (ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLine
     return cut;
   }
   return out;
+};
+
+/** a formatted note, wrapped like `wrap` and drawn with its bold, underlined… parts */
+const drawRich = (ctx: CanvasRenderingContext2D, note: string, x0: number, y0: number, maxW: number, lineH: number, maxLines: number) => {
+  const face = (r: Run) => (r.i ? 'italic ' : '') + font(12, r.b ? 700 : 400);
+  const lines: { r: Run; text: string; x: number; w: number }[][] = [[]];
+  let x = 0;
+  const next = () => (lines.push([]), (x = 0));
+  for (const r of parseRich(note)) {
+    ctx.font = face(r);
+    let part: { r: Run; text: string; x: number; w: number } | null = null;
+    for (const ch of r.text) {
+      if (ch === '\n') { next(), (part = null); continue; }
+      let w = part ? ctx.measureText(part.text + ch).width : ctx.measureText(ch).width;
+      if ((part ? part.x : x) + w > maxW && x > 0) (next(), (part = null), (w = ctx.measureText(ch).width));
+      if (!part) lines[lines.length - 1].push((part = { r, text: '', x, w: 0 }));
+      part.text += ch, (part.w = w), (x = part.x + w);
+    }
+  }
+  if (lines.length > maxLines) {
+    const last = lines[maxLines - 1], p = last[last.length - 1];
+    if (p) ctx.font = face(p.r), (p.text = fit(ctx, p.text + '…', maxW - p.x)), (p.w = ctx.measureText(p.text).width);
+  }
+  const ink = ctx.fillStyle;
+  lines.slice(0, maxLines).forEach((ln, i) => {
+    const y = y0 + i * lineH;
+    for (const p of ln) {
+      if (p.r.mark) (ctx.fillStyle = HILITE), ctx.fillRect(x0 + p.x, y - 7.5, p.w, 15), (ctx.fillStyle = ink);
+      ctx.font = face(p.r);
+      ctx.fillText(p.text, x0 + p.x, y);
+      if (p.r.u) ctx.fillRect(x0 + p.x, y + 6, p.w, 1);
+      if (p.r.s) ctx.fillRect(x0 + p.x, y, p.w, 1);
+    }
+  });
 };
 
 const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
@@ -204,7 +239,7 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
     if ((c.kind === 'topic' || (c.asText && !c.asImage)) && b.noteLines) {
       ctx.font = font(12);
       ctx.fillStyle = '#3b3934';
-      wrap(ctx, c.note.trim(), inner - 8, b.noteLines).forEach((ln, i) => ctx.fillText(ln, px + 4, y + 6 + geo.NOTE_LINE / 2 + i * geo.NOTE_LINE));
+      drawRich(ctx, c.note.trim(), px + 4, y + 6 + geo.NOTE_LINE / 2, inner - 8, geo.NOTE_LINE, b.noteLines);
       y += b.noteLines * geo.NOTE_LINE + 12;
     }
     // citations of the whole card

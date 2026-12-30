@@ -1,4 +1,5 @@
 /** Map networks: base maps, the regions cards belong to, region colours and lines between regions. */
+import { richMarkdown } from './rich';
 import { nanoid } from 'nanoid';
 import { useEffect, useState } from 'react';
 import { db, type Card, type MapFlow } from '../db';
@@ -99,7 +100,7 @@ export async function mapMarkdown(netId: string) {
     out.push(`# ${title}${meaning ? `（${meaning}）` : ''}`, '');
     for (const c of here) {
       out.push(`## ${c.title || t('（无标题）')} ${[cite(c), cites(c.id)].filter(Boolean).join(' ')}`.trimEnd(), '');
-      if (c.note) out.push(c.note, '');
+      if (c.note) out.push(richMarkdown(c.note), '');
       if (!c.asText) for (const r of c.rows) out.push(`- ${r.text} ${cites(c.id, r.id)}`.trimEnd());
       if (!c.asText && c.rows.length) out.push('');
     }

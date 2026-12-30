@@ -207,7 +207,7 @@ export default function App() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
       e.preventDefault();
       const el = document.activeElement as HTMLElement | null;
-      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
+      if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) {
         el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); // fields save when they lose focus; the cursor stays where it is
       }
       setTimeout(async () => {
