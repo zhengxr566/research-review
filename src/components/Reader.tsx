@@ -1103,6 +1103,20 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 {activeAnn.ann.note && <div className="ann-note">{activeAnn.ann.note}</div>}
                 {topicNamesFor(activeAnn.ann).length > 0 && <div className="small muted">{t('主题库：')}{topicNamesFor(activeAnn.ann).join(t('、'))}</div>}
                 <div className="row gap">
+                  {(activeAnn.ann.text || activeAnn.ann.note) && (
+                    // a highlight: its sentence; a sticky note: what is written on it
+                    <button
+                      onClick={async () => {
+                        const v = activeAnn.ann.text || activeAnn.ann.note;
+                        setActiveAnn(null);
+                        const ok = await navigator.clipboard.writeText(v).then(() => true, () => false);
+                        setStatus(ok ? t('已复制') : t('复制失败，请再试一次'));
+                        setTimeout(() => setStatus(''), 1500);
+                      }}
+                    >
+                      {t('复制')}
+                    </button>
+                  )}
                   <button
                     onClick={() => (primeKeyboard(), writeNote(activeAnn.ann.id))}
                   >
