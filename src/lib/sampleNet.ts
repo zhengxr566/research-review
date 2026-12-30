@@ -67,7 +67,7 @@ export async function createSampleNet() {
   await linkCards(s1.id, k1.id, { fromRow: s1.rows[0] }); // from one entry of a citation
   await linkCards(s2.id, k1.id, { tone: 'refutes', label: '反論' }); // a refuting source (red)
   await linkCards(s3.id, k2.id, { fromRow: s3.rows[0] });
-  await linkCards(k1.id, t1.id); // knowledge cards are listed in the topic they point to
+  await linkCards(k1.id, t1.id); // knowledge cards point to their topic by a line; its list holds sub-topics
   await linkCards(k2.id, t1.id);
   await linkCards(t1.id, t2.id); // a topic pointing to a topic lists it as a sub-topic
   await linkCards(t1.id, t3.id);

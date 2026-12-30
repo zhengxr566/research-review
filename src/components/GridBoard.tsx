@@ -345,8 +345,9 @@ export default function GridBoard({
       if (!b.ref.startsWith('c:')) continue;
       const card = cards.get(b.ref.slice(2));
       if (!card || branch.hidden.has(card.id)) continue;
-      // a topic lists the cards linked into it, and the topics it links to (topic A → topic B: B is listed in A)
-      const listedIn = (l: CardLink) => { const f = cards.get(l.from), to = cards.get(l.to); return !!f && !!to && (isList(f.kind) && isList(to.kind) ? l.from : l.to) === card.id; };
+      // a topic lists the topics it links to (topic A → topic B: B is listed in A), and the citations and notes linked into it;
+      // knowledge cards linked into it are shown by their line alone
+      const listedIn = (l: CardLink) => { const f = cards.get(l.from), to = cards.get(l.to); return !!f && !!to && typeOf(f.kind).id !== 'card' && (isList(f.kind) && isList(to.kind) ? l.from : l.to) === card.id; };
       const only = isTitleOnly(card);
       const bullets = isList(card.kind) && !only ? links.filter(listedIn).sort((a, b) => a.createdAt - b.createdAt) : [];
       const info = card.kind === 'source' && card.paperId ? INFO : 0;
@@ -1242,7 +1243,8 @@ export default function GridBoard({
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
         const i = B.bullets.findIndex((x) => x.id === l.id);
         by = Math.min(B.y + (B.listTop ?? B.head) + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
-      } else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, B.head + 20);
+      } else if (B.bullets.length && B.head === HEAD) by = B.y + HEAD / 2; // not one of the listed: level with the title, so it does not seem to point at an entry
+      else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, B.head + 20);
       let pts: Pt[];
       const below = B.y > A.y + A.h && B.x < A.x + A.w && B.x + B.w > A.x;
       const above = A.y > B.y + B.h && B.x < A.x + A.w && B.x + B.w > A.x;
