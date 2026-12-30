@@ -20,6 +20,36 @@ export const textWidth = (s: string, px: number) => {
   ctx.font = `400 ${px}px ${CITE_FONT}`;
   return Math.ceil(ctx.measureText(s).width) + 1;
 };
+const broken = new Map<string, string[]>();
+/** measured with fonts that have changed since: measure again */
+export const forgetLines = () => broken.clear();
+const TOKEN = /[（「『【〈《［｛]*[\u2e80-\uffff][、。，．・）」』】〉》］｝！？：；…ー]*\s*|[^\s\u2e80-\uffff]+\s*|\s+/gu;
+/**
+ * A text broken into lines of at most `width`: between words, or between any two CJK characters.
+ * The board, its lines and the exported picture all use these same lines, so they agree on every height.
+ */
+export const breakLines = (text: string, px: number, width: number): string[] => {
+  const key = px + '|' + Math.round(width) + '|' + text;
+  const known = broken.get(key);
+  if (known) return known;
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const tok of textWidth(para, px) <= width ? [para] : para.match(TOKEN) ?? []) {
+      if (textWidth((line + tok).trimEnd(), px) <= width) { line += tok; continue; }
+      if (line) (out.push(line.trimEnd()), (line = ''));
+      if (textWidth(tok.trimEnd(), px) <= width) { line = tok; continue; }
+      for (const ch of tok) { // a word longer than the line (a web address)
+        if (line && textWidth(line + ch, px) >= width) (out.push(line), (line = ''));
+        line += ch;
+      }
+    }
+    out.push(line.trimEnd());
+  }
+  if (broken.size > 5000) broken.clear();
+  broken.set(key, out);
+  return out;
+};
 const tagW = (s: string) => textWidth(s, 10.5) + PAD * 2;
 
 export const citeLabel = (l: CardLink, cards: Map<string, Card>, papers: Map<string, Paper>) => {

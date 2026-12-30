@@ -10,7 +10,7 @@ import { firstImage, imageHeight, setCardImage } from '../lib/cardImages';
 import { savePositions } from '../lib/board';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
 import { primeKeyboard as holdKeyboard } from '../lib/keyboard';
-import { CITE_H, citeLabel, citesByPlace, layoutRow, layoutTags, type TagLayout } from '../lib/cites';
+import { breakLines, CITE_H, citeLabel, forgetLines, citesByPlace, layoutRow, layoutTags, textWidth, type TagLayout } from '../lib/cites';
 import { parseRich, plainText } from '../lib/rich';
 import { CitePop, CiteTags } from './Cites';
 import { RichEdit, RichText } from './Rich';
@@ -23,6 +23,7 @@ const HEAD_NONE = 8; // a card shown without its title: just the top padding
 const ROW = 24;
 const INFO = 36; // paper line on source cards
 const BULLET = 22;
+const LINE = 16; // each further line of an entry or a listed card
 const NOTE_LINE = 18; // topic cards show their note under the list
 const NOTE_MAX = 8;
 const URL_H = 22; // the web address line at the bottom of a card
@@ -32,6 +33,10 @@ const shortUrl = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/
 export const FRAME_COLORS: Record<string, string> = { yellow: '#c9971c', blue: '#2c5d8a', green: '#2e7566', red: '#a9473f', purple: '#574a8f', gray: '#7a756c' };
 const FRAME_NAMES: Record<string, string> = { yellow: '黄', blue: '蓝', green: '绿', red: '红', purple: '紫', gray: '灰' };
 const TEXT_MAX = 40; // a card in text form shows up to this many lines of its note
+/** the height a listed card is met at by its line: its first line */
+const bulletY = (b: Box, i: number) => Math.min(b.y + (b.listTop ?? b.head) + 10 + b.bulletLines.slice(0, Math.max(0, i)).reduce((s, x) => s + BULLET + (x.length - 1) * LINE, 0) + BULLET / 2, b.y + b.h - 10);
+/** text already broken into lines */
+const Lines = ({ lines }: { lines: string[] }) => (lines.length === 1 ? <>{lines[0]}</> : <>{lines.map((x, i) => <i key={i} className="gb-ln">{x}</i>)}</>);
 /** a card shown as a free-text note instead of entries (topics always list) */
 const isText = (c: Card) => !!c.asText && !c.asImage && c.kind !== 'topic';
 /** a card shown as its picture (entries and note are kept, not shown) */
@@ -134,7 +139,10 @@ interface Box {
   listTop?: number; // where the list starts: under the title and the note
   cites?: TagLayout; // citations of the whole card: tags under the title and the note
   rowCites?: Map<string, TagLayout>; // citations of single entries
-  rowTops?: number[]; // where each entry starts, from the top of the entries (one with tags below it is taller)
+  rowTops?: number[]; // where each entry starts, from the top of the entries (they differ in height), and where the last one ends
+  rowLines?: Map<string, string[]>; // the text of each entry, broken into lines
+  bulletLines: string[][]; // the same for the listed cards
+  listH: number; // height of that list
   imgH?: number; // picture cards: the picture's height
 }
 interface Pt {
@@ -285,7 +293,7 @@ export default function GridBoard({
   // annotation frames can be the end of a line too: the same box shape as a card, with a stand-in card
   const frameBoxes = useMemo(() => {
     const out = new Map<string, Box>();
-    for (const f of frames) out.set(f.id, { id: f.id, card: { id: f.id, kind: 'frame' as CardKind, title: f.text ?? '', rows: [], note: '', createdAt: 0, updatedAt: 0 }, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, ref: f.id, bullets: [], head: HEAD });
+    for (const f of frames) out.set(f.id, { id: f.id, card: { id: f.id, kind: 'frame' as CardKind, title: f.text ?? '', rows: [], note: '', createdAt: 0, updatedAt: 0 }, x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, ref: f.id, bullets: [], bulletLines: [], listH: 0, head: HEAD });
     return out;
   }, [frames]);
   /** the frame whose edge (or title bar) is at world point w: a line dropped there snaps to the frame; deeper inside stays free for new cards */
@@ -339,6 +347,14 @@ export default function GridBoard({
     if (p) return safeUrl(p.url) ?? (p.doi ? 'https://doi.org/' + p.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '') : undefined) ?? safeUrl(c.url);
     return safeUrl(c.url);
   };
+  /** the entry being written: its card grows with it */
+  const [rowDraft, setRowDraft] = useState<{ row: string; text: string } | null>(null);
+  const [fontsAt, setFontsAt] = useState(0);
+  useEffect(() => {
+    const again = () => (forgetLines(), setFontsAt((n) => n + 1));
+    document.fonts?.addEventListener('loadingdone', again);
+    return () => document.fonts?.removeEventListener('loadingdone', again);
+  }, []);
   const boxes = useMemo(() => {
     const out = new Map<string, Box>();
     for (const b of placed ?? []) {
@@ -362,38 +378,55 @@ export default function GridBoard({
       const citeH = cardTags ? cardTags.lines * CITE_H + 6 : 0;
       const rowCites = new Map<string, TagLayout>();
       const rowTops: number[] = [];
-      let rowsH = 0;
+      const rowLines = new Map<string, string[]>();
+      let rowsH = 0, extra = 0;
+      const bulletLines = bullets.map((l) => { const o = cards.get(l.from === card.id ? l.to : l.from); return breakLines(o?.title || kindLabel(o?.kind ?? ''), 11.5, inner - 14); });
+      const listH = bullets.length ? 20 + bulletLines.reduce((s, x) => s + BULLET + (x.length - 1) * LINE, 0) : 0;
       if (showsRows(card)) {
         for (const r of card.rows) {
           const its = tagsOf(r.id);
-          const lay = its && layoutRow(r.text, its, inner - 22);
+          const text = rowDraft?.row === r.id ? rowDraft.text : r.text;
+          const lay = its && layoutRow(text, its, inner - 22);
+          const lines = breakLines(text, 12, inner - 22 - (!lay && r.page ? textWidth('p.' + r.page, 10.5) + 6 : 0));
+          rowLines.set(r.id, lines);
           if (lay) rowCites.set(r.id, lay);
           rowTops.push(rowsH);
-          rowsH += ROW + (lay && !lay.inline ? CITE_H : 0);
+          rowsH += ROW + (lines.length - 1) * LINE + (lay && !lay.inline ? CITE_H : 0);
+          extra += (lines.length - 1) * LINE;
         }
+        rowTops.push(rowsH);
         rowsH += ROW;
       }
       const imgH = img ? imageHeight(card, sz.w ?? cardW(card.kind)) : 0;
       const nl = only ? 0 : card.kind === 'topic' ? noteLines(card.note ?? '', sz.w ?? cardW(card.kind)) : txt ? Math.max(2, noteLines(card.note ?? '', sz.w ?? cardW(card.kind), TEXT_MAX)) : 0;
       const noteH = nl ? nl * NOTE_LINE + 12 : 0;
       const urlH = !only && cardUrl(card) ? URL_H : 0;
-      const body = (bullets.length ? 10 + bullets.length * BULLET + 10 : 0) + info + rowsH + noteH + citeH + urlH + (img ? imgH + 8 : 0) + 8;
+      const body = listH + info + rowsH + noteH + citeH + urlH + (img ? imgH + 8 : 0) + 8;
       const head = card.noTitle && !only ? HEAD_NONE : HEAD;
       const titleH = only ? noteLines(card.title || ' ', (sz.w ?? cardW(card.kind)) * 0.75, 4) * 24 + 36 : 0; // ~16px text: 3/4 of the 12px estimate per line
       const need = Math.ceil(Math.max(only ? Math.max(80, titleH) : card.noTitle || img ? 40 : minH(card.kind), only ? 0 : head + body) / GRID) * GRID;
-      const h = sz.h ? Math.max(head + 20, snap(sz.h)) : need;
+      // a height set by hand that had room for the entries when they were one line each grows with them
+      extra += listH ? listH - 20 - bullets.length * BULLET : 0;
+      const set = sz.h ? Math.max(head + 20, snap(sz.h)) : need;
+      const h = set < need && set >= need - Math.ceil(extra / GRID) * GRID ? need : set;
       const fd = frameDrag && inFrame.get(card.id) === frameDrag.id ? frameDrag : null;
       const p = dragPos?.id === card.id ? dragPos : groupDrag?.ids.has(card.id) ? { x: b.x + groupDrag.dx, y: b.y + groupDrag.dy } : fd ? { x: b.x + fd.dx, y: b.y + fd.dy } : b;
-      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, listTop: head + noteH + citeH, head, imgH, cites: cardTags, rowCites, rowTops });
+      out.set(card.id, { id: card.id, card, x: p.x, y: p.y, w: sz.w ?? cardW(card.kind), h, ref: b.id, bullets, clip: h < need, noteLines: nl, listTop: head + noteH + citeH, head, imgH, cites: cardTags, rowCites, rowTops, rowLines, bulletLines, listH });
     }
     return out;
-  }, [placed, cards, links, cites, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch, paperMap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [placed, cards, links, cites, dragPos, groupDrag, types, sizeDrag, frameDrag, inFrame, branch, paperMap, rowDraft, fontsAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const rowH = (b: Box, rowId: string) => {
+    const i = b.card.rows.findIndex((r) => r.id === rowId), at = b.rowTops;
+    return at && i >= 0 && at[i + 1] !== undefined ? at[i + 1] - at[i] : ROW;
+  };
+  /** entries of more than one line: their height on the page */
+  const tall = (b: Box, rowId: string) => ((b.rowLines?.get(rowId)?.length ?? 1) > 1 ? { height: rowH(b, rowId) - 2 } : undefined);
   const rowY = (b: Box, rowId?: string) => {
     if (!rowId || isText(b.card) || isImg(b.card)) return null;
     const i = b.card.rows.findIndex((r) => r.id === rowId);
     if (i < 0) return null;
-    const base = b.head + (b.cites ? b.cites.lines * CITE_H + 6 : 0) + (b.bullets.length ? 10 + b.bullets.length * BULLET + 10 : 0) + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
+    const base = b.head + (b.cites ? b.cites.lines * CITE_H + 6 : 0) + b.listH + (b.card.kind === 'source' && b.card.paperId ? INFO : 0);
     return Math.min(b.y + base + (b.rowTops?.[i] ?? i * ROW) + ROW / 2, b.y + b.h - 10);
   };
 
@@ -824,10 +857,9 @@ export default function GridBoard({
         frames: frames.map((f) => ({ x: f.x, y: f.y, w: f.w ?? 200, h: f.h ?? 120, text: f.text, color: f.color ? FRAME_COLORS[f.color] : undefined, highlight: f.highlight })),
         color: cardColor,
         kindName: (k) => kindLabel(k),
-        cardName: (id) => cards.get(id)?.title || kindLabel(cards.get(id)?.kind ?? ''),
         paperTitle: (c) => (c.paperId ? paperMap.get(c.paperId)?.title ?? t('（文献已删除）') : undefined),
         marker: (m) => markers[m] ?? markers.darkBig,
-        geo: { HEAD, ROW, BULLET, INFO, NOTE_LINE, CITE_H },
+        geo: { HEAD, ROW, BULLET, INFO, NOTE_LINE, CITE_H, LINE },
         images,
       },
       scale,
@@ -909,7 +941,7 @@ export default function GridBoard({
   const takerAt = (w: Pt, src: string) => {
     const hit = [...boxes.values()].reverse().find((x) => x.id !== src && x.card.kind !== 'source' && w.x >= x.x && w.x <= x.x + x.w && w.y >= x.y && w.y <= x.y + x.h);
     if (!hit) return null;
-    const row = hit.card.rows.find((r) => { const y = rowY(hit, r.id); return y !== null && w.y >= y - ROW / 2 && w.y < y + ROW / 2 + (hit.rowCites?.has(r.id) && !hit.rowCites.get(r.id)!.inline ? CITE_H : 0); });
+    const row = hit.card.rows.find((r) => { const y = rowY(hit, r.id); return y !== null && w.y >= y - ROW / 2 && w.y < y - ROW / 2 + rowH(hit, r.id); });
     return { card: hit.id, row: row?.id };
   };
   const takeCardIn = async (src: string, to: { card: string; row?: string }) => {
@@ -1219,12 +1251,12 @@ export default function GridBoard({
         let pa = pt(A, sa, l.fromRow);
         if (!l.fromRow && horiz(sa) && A.bullets.some((x) => x.id === l.id)) {
           const i = A.bullets.findIndex((x) => x.id === l.id);
-          pa = { x: pa.x, y: Math.min(A.y + (A.listTop ?? A.head) + 10 + Math.max(0, i) * BULLET + BULLET / 2, A.y + A.h - 10) };
+          pa = { x: pa.x, y: bulletY(A, i) };
         }
         let pb = pt(B, sb, l.toRow);
         if (!l.toRow && horiz(sb) && B.bullets.some((x) => x.id === l.id)) {
           const i = B.bullets.findIndex((x) => x.id === l.id);
-          pb = { x: pb.x, y: Math.min(B.y + (B.listTop ?? B.head) + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10) };
+          pb = { x: pb.x, y: bulletY(B, i) };
         }
         // from a listed topic straight across when the other card is level with that entry
         if (!l.fromRow && A.bullets.some((x) => x.id === l.id) && horiz(sa) && !l.toRow && horiz(sb) && !B.bullets.some((x) => x.id === l.id) && pa.y >= B.y + 12 && pa.y <= B.y + B.h - 12) pb = { x: pb.x, y: pa.y };
@@ -1238,11 +1270,11 @@ export default function GridBoard({
         continue;
       }
       const ai = A.bullets.findIndex((x) => x.id === l.id);
-      const ay = rowY(A, l.fromRow) ?? (ai >= 0 ? Math.min(A.y + (A.listTop ?? A.head) + 10 + ai * BULLET + BULLET / 2, A.y + A.h - 10) : A.y + A.h / 2);
+      const ay = rowY(A, l.fromRow) ?? (ai >= 0 ? bulletY(A, ai) : A.y + A.h / 2);
       let by: number;
       if (B.bullets.some((x) => x.id === l.id) && !l.toRow) {
         const i = B.bullets.findIndex((x) => x.id === l.id);
-        by = Math.min(B.y + (B.listTop ?? B.head) + 10 + Math.max(0, i) * BULLET + BULLET / 2, B.y + B.h - 10);
+        by = bulletY(B, i);
       } else if (B.bullets.length && B.head === HEAD) by = B.y + HEAD / 2; // not one of the listed: level with the title, so it does not seem to point at an entry
       else by = rowY(B, l.toRow) ?? B.y + Math.min(B.h / 2, B.head + 20);
       let pts: Pt[];
@@ -1352,9 +1384,9 @@ export default function GridBoard({
         {b.cites && <CiteTags layout={b.cites} className="whole" onOpen={(at) => setCitePop({ card: c.id, row: '', at })} />}
         {b.bullets.length > 0 && (
           <ul className="gb-bullets">
-            {b.bullets.map((l) => (
-              <li key={l.id} onPointerDown={hold} onClick={() => onSelect(l.from === c.id ? l.to : l.from)} title={cards.get(l.from === c.id ? l.to : l.from)?.title}>
-                {cards.get(l.from === c.id ? l.to : l.from)?.title || kindLabel(cards.get(l.from === c.id ? l.to : l.from)?.kind ?? '')}
+            {b.bullets.map((l, i) => (
+              <li key={l.id} style={b.bulletLines[i].length > 1 ? { height: BULLET + (b.bulletLines[i].length - 1) * LINE } : undefined} className={b.bulletLines[i].length > 1 ? 'tall' : ''} onPointerDown={hold} onClick={() => onSelect(l.from === c.id ? l.to : l.from)} title={cards.get(l.from === c.id ? l.to : l.from)?.title}>
+                <Lines lines={b.bulletLines[i]} />
               </li>
             ))}
           </ul>
@@ -1362,15 +1394,21 @@ export default function GridBoard({
         {isImg(c) && <BoardImage card={c} height={b.imgH ?? 72} onOpen={setLightbox} />}
         {(c.kind === 'topic' || txt || isImg(c) ? [] : c.rows).map((r) =>
           editing?.card === c.id && editing.row === r.id ? (
-            <div key={r.id} className="gb-row editing" style={b.rowCites?.has(r.id) && !b.rowCites.get(r.id)!.inline ? { marginBottom: CITE_H + 2 } : undefined}>
+            <div key={r.id} className={'gb-row editing' + (tall(b, r.id) ? ' tall' : '')} style={{ height: rowH(b, r.id) - 2 - (b.rowCites?.has(r.id) && !b.rowCites.get(r.id)!.inline ? CITE_H : 0), marginBottom: b.rowCites?.has(r.id) && !b.rowCites.get(r.id)!.inline ? CITE_H + 2 : undefined }}>
               <InlineEdit
+                wrap
+                onText={(text) => setRowDraft({ row: r.id, text })}
                 value={r.text}
                 placeholder={t('输入条目，Enter 下一条')}
                 onDone={async (v, next) => {
                   setEditing(null);
+                  if (v === null || !v.trim() || v === r.text) setRowDraft(null);
                   if (v === null) return void (!r.text && deleteRow(c.id, r.id));
                   if (!v.trim()) return void deleteRow(c.id, r.id);
-                  if (v !== r.text) await updateRow(c.id, r.id, v.trim());
+                  if (v !== r.text) {
+                    await updateRow(c.id, r.id, v.trim());
+                    setRowDraft((d) => (d?.row === r.id ? null : d));
+                  }
                   if (next) setEditing({ card: c.id, row: await addRow(c.id, '', undefined, r.id) });
                 }}
               />
@@ -1379,12 +1417,13 @@ export default function GridBoard({
             <div
               key={r.id}
               data-row={r.id}
-              className={'gb-row' + (fedRows.has(c.id + '|' + r.id) ? ' fed' : '') + (b.rowCites?.has(r.id) ? (b.rowCites.get(r.id)!.inline ? ' cited' : ' cited two') : '') + (takeTo?.card === c.id && takeTo.row === r.id ? ' take' : '')}
+              className={'gb-row' + (fedRows.has(c.id + '|' + r.id) ? ' fed' : '') + (b.rowCites?.has(r.id) ? (b.rowCites.get(r.id)!.inline ? ' cited' : ' cited two') : '') + (tall(b, r.id) ? ' tall' : '') + (takeTo?.card === c.id && takeTo.row === r.id ? ' take' : '')}
+              style={tall(b, r.id)}
               title={r.text + (r.page ? `  (p.${r.page})` : '')}
               onDoubleClick={(e) => (e.stopPropagation(), setEditing({ card: c.id, row: r.id }))}
               onContextMenu={(e) => rowMenu(e, c, r.id)}
             >
-              <span>{r.text}</span>
+              <span><Lines lines={b.rowLines?.get(r.id) ?? [r.text]} /></span>
               {b.rowCites?.has(r.id) ? <CiteTags layout={b.rowCites.get(r.id)!} className="ofrow" onOpen={(at) => setCitePop({ card: c.id, row: r.id, at })} /> : r.page ? <em>p.{r.page}</em> : null}
               <span className="gb-handle row" title={t('从这一条拖出连线')} onPointerDown={(e) => handleDown(e, c.id, r.id)} />
             </div>
@@ -1631,9 +1670,9 @@ function FloatBar({ x, top, bottom, children }: { x: number; top: number; bottom
   );
 }
 
-function InlineEdit({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone: (v: string | null, next?: boolean) => void }) {
+function InlineEdit({ value, placeholder, wrap, onText, onDone }: { value: string; placeholder?: string; wrap?: boolean; onText?: (v: string) => void; onDone: (v: string | null, next?: boolean) => void }) {
   const [v, setV] = useState(value);
-  const ref = useRef<HTMLInputElement>(null);
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const done = useRef(false);
   const latest = useRef(v);
   latest.current = v;
@@ -1651,17 +1690,21 @@ function InlineEdit({ value, placeholder, onDone }: { value: string; placeholder
       queueMicrotask(() => !mounted.current && finish(latest.current));
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const Field = wrap ? 'textarea' : 'input'; // a wrapping field is still one paragraph: Enter saves
   return (
-    <input
+    <Field
       ref={ref}
-      className="gb-edit"
+      className={'gb-edit' + (wrap ? ' wrap' : '')}
       value={v}
       placeholder={placeholder}
-      onChange={(e) => setV(e.target.value)}
+      onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const x = wrap ? e.target.value.replace(/\s*\n\s*/g, ' ') : e.target.value;
+        setV(x), onText?.(x);
+      }}
       onBlur={() => finish(v)}
-      onPointerDown={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
+      onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+      onDoubleClick={(e: React.MouseEvent) => e.stopPropagation()}
+      onKeyDown={(e: React.KeyboardEvent) => {
         e.stopPropagation();
         if (e.key === 'Escape') finish(null);
         else if (e.key === 'Enter' && !e.nativeEvent.isComposing) (e.preventDefault(), finish(v, true));

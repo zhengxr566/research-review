@@ -8,7 +8,7 @@ import { HILITE, parseRich, type Run } from './rich';
 import type { Card, CardLink } from '../db';
 
 type Pt = { x: number; y: number };
-export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean; imgH?: number; cites?: TagLayout; rowCites?: Map<string, TagLayout> };
+export type ImgBox = { x: number; y: number; w: number; h: number; card: Card; bullets: CardLink[]; head: number; noteLines?: number; clip?: boolean; imgH?: number; cites?: TagLayout; rowCites?: Map<string, TagLayout>; rowLines?: Map<string, string[]>; bulletLines: string[][] };
 export type ImgRoute = { l: CardLink; pts: Pt[]; st: { c: string; w: number; dash?: string; m: string }; mid: Pt };
 export type ImgFrame = { x: number; y: number; w: number; h: number; text?: string; color?: string; highlight?: boolean };
 export type ImgInput = {
@@ -18,10 +18,9 @@ export type ImgInput = {
   frames: ImgFrame[];
   color: (c: Card) => string;
   kindName: (kind: string) => string;
-  cardName: (id: string) => string;
   paperTitle: (card: Card) => string | undefined;
   marker: (m: string) => [string, number];
-  geo: { HEAD: number; ROW: number; BULLET: number; INFO: number; NOTE_LINE: number; CITE_H: number };
+  geo: { HEAD: number; ROW: number; BULLET: number; INFO: number; NOTE_LINE: number; CITE_H: number; LINE: number };
   images?: Map<string, HTMLImageElement>; // card pictures, already loaded
 };
 
@@ -251,12 +250,12 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
     if (b.bullets.length) {
       y += 10;
       ctx.font = font(11.5);
-      for (const l of b.bullets) {
+      for (const lines of b.bulletLines) {
         ctx.fillStyle = tc;
         ctx.fillRect(px + 4, y + geo.BULLET / 2, 4, 1);
         ctx.fillStyle = '#3b3934';
-        ctx.fillText(fit(ctx, inp.cardName(l.from === c.id ? l.to : l.from), inner - 14), px + 14, y + geo.BULLET / 2);
-        y += geo.BULLET;
+        lines.forEach((ln, i) => ctx.fillText(ln, px + 14, y + geo.BULLET / 2 + i * geo.LINE));
+        y += geo.BULLET + (lines.length - 1) * geo.LINE;
       }
       y += 10;
     }
@@ -277,24 +276,24 @@ export function drawBoardImage(inp: ImgInput, scale: number) {
         const cy = y + geo.ROW / 2;
         ctx.fillStyle = tc;
         ctx.fillRect(px + 4, cy, 4, 1);
-        let maxW = inner - 14;
+        const lines = b.rowLines?.get(r.id) ?? [r.text];
+        const more = (lines.length - 1) * geo.LINE;
         const lay = b.rowCites?.get(r.id);
         if (lay?.inline) {
           ctx.font = font(12);
           drawTags(ctx, lay, px + 14 + ctx.measureText(r.text).width + 6, y + 3, geo.CITE_H);
-        } else if (lay) drawTags(ctx, lay, px + 14, y + geo.ROW - 2, geo.CITE_H);
+        } else if (lay) drawTags(ctx, lay, px + 14, y + more + geo.ROW - 2, geo.CITE_H);
         else if (r.page) {
           ctx.font = font(10.5);
           ctx.fillStyle = '#aaa59c';
           const pg = 'p.' + r.page;
           const w = ctx.measureText(pg).width;
           ctx.fillText(pg, b.x + b.w - 10 - w, cy);
-          maxW -= w + 8;
         }
         ctx.font = font(12);
         ctx.fillStyle = '#3b3934';
-        ctx.fillText(fit(ctx, r.text, maxW), px + 14, cy);
-        y += geo.ROW + (lay && !lay.inline ? geo.CITE_H : 0);
+        lines.forEach((ln, i) => ctx.fillText(ln, px + 14, cy + i * geo.LINE));
+        y += geo.ROW + more + (lay && !lay.inline ? geo.CITE_H : 0);
       }
     }
     ctx.restore();

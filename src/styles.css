@@ -676,7 +676,7 @@ tr:hover .qt-act button, tr.sel .qt-act button { opacity: 1; }
 .ct-row.off { opacity: .6; }
 .ct-title b { font-weight: 600; word-break: break-word; }
 .ct-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ct-rows div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.ct-rows div { overflow-wrap: anywhere; color: var(--text-2); }
 .ct-kind { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; }
 .ct-links { line-height: 1.9; }
 .ct-chip { display: inline-block; max-width: 100%; padding: 0 6px; margin: 0 4px 2px 0; border-radius: 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
@@ -1432,3 +1432,13 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .sa-list label:hover { background: #f8f7f4; }
 .sa-list label.had { color: #aaa59c; cursor: default; }
 @media (max-width: 700px) { .sheet-foot { display: none; } .sheet-head .search-box { width: 100%; order: 9; } }
+
+/* entries and listed cards longer than a line: shown whole, in lines the board has worked out */
+.gb-ln { display: block; font-style: normal; white-space: nowrap; }
+.gb-row.tall { align-items: flex-start; }
+.gb-row.tall::before, .gb-row.tall > .gb-handle { top: 11px; }
+.gb-row.tall > span:first-child { padding: 2px 0; line-height: 16px; }
+.gb-row.tall > em { line-height: 20px; }
+.gb-bullets li.tall { box-sizing: border-box; padding-top: 3px; line-height: 16px; }
+.gb-bullets li.tall::before { top: 11px; }
+.gb-edit.wrap { display: block; height: 100%; min-height: 0; margin: 0; padding: 2px 0; border-radius: 0; box-shadow: none; line-height: 16px; resize: none; overflow: hidden; overflow-wrap: anywhere; }
