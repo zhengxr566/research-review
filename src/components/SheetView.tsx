@@ -51,6 +51,7 @@ function Table({ sheet, all, papers, shown }: { sheet: Sheet; all: SheetRow[]; p
   /** per column: the values shown (no entry: all) */
   const [filters, setFilters] = useState<Record<string, string[]>>({});
   const [filterAt, setFilterAt] = useState<{ col: SheetCol; x: number; y: number } | null>(null);
+  const byTouch = useRef(false); // the last press on a filter button was a finger
   const [adding, setAdding] = useState(false);
   const [keys, setKeys] = useState(false);
   const [anchor, setAnchor] = useState<At | null>(null); // the active cell
@@ -587,6 +588,12 @@ function Table({ sheet, all, papers, shown }: { sheet: Sheet; all: SheetRow[]; p
     await change(list.map((r, i) => ({ row: r.id, f: 'order', b: i + 1 })));
   };
   const renameCol = async (c: SheetCol) => { if (c.auto) return; const n = await askText(t('重命名'), c.name); if (n) await setCols(cols.map((x) => (x.id === c.id ? { ...x, name: n } : x))); };
+  /** the button in a column's name: the filter at once; with a finger, which has no right click, the menu that holds it */
+  const openFilter = (e: React.MouseEvent, c: SheetCol, i: number) => {
+    if (byTouch.current) return colMenu(e, c, i);
+    const b = (e.currentTarget as HTMLElement).closest('th')!.getBoundingClientRect();
+    setFilterAt({ col: c, x: b.left, y: b.bottom + 2 });
+  };
   const colMenu = (e: React.MouseEvent, c: SheetCol, i: number) => {
     const at = { x: e.clientX, y: e.clientY };
     if (!(wholeCols && box && i >= box.c1 && i <= box.c2)) pickCols(i);
@@ -754,7 +761,7 @@ function Table({ sheet, all, papers, shown }: { sheet: Sheet; all: SheetRow[]; p
                       title={(c.auto ? t('来自文献信息') + ' · ' : '') + t('点击选中整列，按住拖动可移动')}
                     >
                       <span>{colName(c)}</span>
-                      <i title={t('排序、筛选等')} onClick={(e) => (e.stopPropagation(), colMenu(e, c, i))} onDoubleClick={(e) => e.stopPropagation()}><Icon name={filters[c.id] ? 'check' : 'chevronDown'} size={12} /></i>
+                      <i title={t('筛选（右键：排序等更多选项）')} onPointerDown={(e) => (byTouch.current = e.pointerType === 'touch')} onClick={(e) => (e.stopPropagation(), openFilter(e, c, i))} onDoubleClick={(e) => e.stopPropagation()}><Icon name="filter" size={12} /></i>
                       <b className="sh-size" onPointerDown={(e) => resize(e, i)} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => (e.stopPropagation(), fitCols(i))} title={t('拖动调整列宽')} />
                     </th>
                   ))}

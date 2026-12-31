@@ -19,6 +19,7 @@ const P: Record<string, JSX.Element> = {
   alignRight: <path d="M4.500 6.500h15M10.500 12h9M7.500 17.500h12" />,
   clearFormat: (<><path d="M7 5.500h11M12.500 5.500 10.500 14M8 18.500h4.500" /><path d="m15 14.500 5 5M20 14.500l-5 5" /></>),
   keyboard: (<><rect x="3.500" y="6.500" width="17" height="11" rx="1.500" /><path d="M7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8 14h8" /></>),
+  filter: <path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z" />,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   x: <path d="M6 6l12 12M18 6 6 18" />,
