@@ -18,6 +18,16 @@ export function readName(a: string, typed = false): Name {
   return k ? { fam: k[1], giv: k[2] } : { fam: a.trim(), giv: '' };
 }
 
+/** 「景観の分析\nAnalysis of Landscape in Rural Areas」 → 「景観の分析」: a Japanese or Chinese title without the English one behind it (a few words, or a subtitle after a colon or dash, stay) */
+export function mainTitle(title: string): string {
+  const m = /^(.*[\u3040-\u30ff\u3400-\u9fff][^A-Za-z]*?)\s+([A-Za-z][^\u3040-\u30ff\u3400-\u9fff]*)$/s.exec(title.trim());
+  if (!m || m[2].trim().split(/\s+/).length < 4) return title;
+  const main = m[1].trim(), end = main.slice(-1);
+  // a colon, or a dash that does not close 「－…－」, leads to a subtitle
+  const open = /[:：]/.test(end) || (/[-－–—―~～]/.test(end) && main.split(end).length % 2 === 0);
+  return open ? title : main;
+}
+
 /** a list of authors → one each: separated by ; 、 or lines, or BibTeX's "Smith, John and Wang, Li" (not "Land and Transport") */
 export function splitNames(s: string): string[] {
   return s

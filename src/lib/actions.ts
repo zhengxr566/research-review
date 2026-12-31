@@ -5,7 +5,7 @@ import { extractInfo } from './pdf';
 import { allPdfIds, deletePdfs, readPdf, savePdf } from './storage';
 import { resolveMetadata } from './crossref';
 import { isAutoKey, lastName, makeCiteKey, parseBibTeX, renameCite } from './citation';
-import { DEGREE, readName, splitNames } from './names';
+import { DEGREE, mainTitle, readName, splitNames } from './names';
 import { PALETTE } from './marks';
 import { t } from '../i18n';
 
@@ -461,7 +461,7 @@ export function pdfFileName(p: Paper) {
   const head = [who, p.year].filter(Boolean).map((v) => clean(String(v)) + ' - ').join('');
   // file systems allow 255 bytes; a Japanese character takes three
   const size = (v: string) => new TextEncoder().encode(v).length;
-  const full = clean(p.title || p.fileName?.replace(/\.pdf$/i, '') || 'paper');
+  const full = clean(mainTitle(p.title) || p.fileName?.replace(/\.pdf$/i, '') || 'paper');
   const title = [...full];
   while (title.length > 1 && size(head + title.join('')) > 240) title.pop();
   let short = title.join('');
