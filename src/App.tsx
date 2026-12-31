@@ -4,6 +4,7 @@ import { db } from './db';
 import { downloadBlob, exportBackup, importBackup } from './lib/actions';
 import { flush, isDesktop, isWeb, libraryFolder, onSaveError, syncNow, unsyncedCount } from './lib/storage';
 import { getGhConfig, useSync } from './lib/github';
+import AuthorList from './components/AuthorList';
 import SyncSettings from './components/SyncSettings';
 import StorageDialog, { fmtBytes } from './components/StorageDialog';
 import { authorShort } from './lib/citation';
@@ -49,7 +50,9 @@ function DialogInner({ req, close }: { req: DialogReq; close: () => void }) {
       >
         <h3>{req.title}</h3>
         {req.message && <p>{req.message}</p>}
-        {req.fields?.map((f, i) => (
+        {req.fields?.map((f, i) => f.type === 'authors' ? (
+          <AuthorList key={f.key} live value={(vals[f.key] ?? '').split('\n').filter(Boolean)} onChange={(v) => setVals((o) => ({ ...o, [f.key]: v.join('\n') }))} />
+        ) : (
           <label key={f.key} className="field">
             {f.label && <span>{f.label}</span>}
             {f.type === 'textarea' ? (

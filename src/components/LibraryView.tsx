@@ -249,14 +249,14 @@ export default function LibraryView() {
       { key: 'doi', label: t('DOI（填写后自动获取其他信息）'), placeholder: '10.xxxx/xxxxx' },
       { key: 'type', label: t('类型'), type: 'select', value: 'article', options: PAPER_TYPES.map((k) => ({ value: k, label: typeLabel(k) })) },
       { key: 'title', label: t('标题') },
-      { key: 'authors', label: t('作者（用 ; 分隔，格式 姓, 名）'), placeholder: 'Smith, John; Wang, Li' },
+      { key: 'authors', label: t('作者'), type: 'authors' },
       { key: 'year', label: t('年份') },
       { key: 'journal', label: t('期刊 / 出版物') },
     ], t('添加'));
     if (!r) return;
     let meta: Partial<Paper> = {
       title: r.title,
-      authors: r.authors ? r.authors.split(';').map((s) => s.trim()).filter(Boolean) : [],
+      authors: r.authors ? r.authors.split('\n') : [],
       year: r.year ? parseInt(r.year) || undefined : undefined,
       journal: r.journal || undefined,
       doi: r.doi || undefined,

@@ -101,7 +101,7 @@ export interface DialogField {
   key: string;
   label: string;
   value?: string;
-  type?: 'text' | 'textarea' | 'select' | 'checkbox';
+  type?: 'text' | 'textarea' | 'select' | 'checkbox' | 'authors'; // authors: one per line
   options?: { value: string; label: string }[];
   placeholder?: string;
 }

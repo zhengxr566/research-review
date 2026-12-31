@@ -1531,3 +1531,20 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .paper-table th.moving .th-label { opacity: .4; }
 .paper-table th.drop-l { box-shadow: inset 3px 0 0 var(--accent); }
 .paper-table th.drop-r { box-shadow: inset -3px 0 0 var(--accent); }
+/* authors, one row each: family name and given name */
+.authors { display: flex; flex-direction: column; gap: 4px; }
+.modal .authors { max-height: 32vh; overflow-y: auto; margin: -3px; padding: 3px; }
+.author { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.field .author input { flex: 1 1 0; width: 0; min-width: 0; }
+.field .author.whole:not(:focus-within) input:first-of-type { flex-grow: 4; }
+.author-grip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 28px; margin-left: -4px; color: var(--faint); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.author-grip:hover { color: var(--text-2); }
+.author:only-of-type .author-grip { visibility: hidden; }
+.author .author-x { flex: none; width: 24px; min-width: 0; height: 28px; min-height: 0; padding: 0; justify-content: center; border-color: transparent; background: transparent; box-shadow: none; color: var(--faint); }
+.author .author-x:hover:not(:disabled) { color: var(--danger); }
+.author.moving input { opacity: .45; }
+.author.before::before, .author.after::after { content: ''; position: absolute; left: 12px; right: 28px; height: 2px; border-radius: 1px; background: var(--accent); }
+.author.before::before { top: -3px; }
+.author.after::after { bottom: -3px; }
+.author-add { align-self: flex-start; height: 26px; min-height: 0; margin-left: 12px; padding: 0 8px 0 6px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); font-size: 12px; }
+@media (pointer: coarse) { .author-grip { width: 24px; } .author .author-x { width: 30px; } }

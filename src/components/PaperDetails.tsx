@@ -7,6 +7,7 @@ import { normalizeDoi, resolveMetadata } from '../lib/crossref';
 import { useStore } from '../store';
 import PanelResizer from './PanelResizer';
 import PaperCards from './PaperCards';
+import AuthorList from './AuthorList';
 import { cleanUrl, sourceIdFor } from '../lib/cards';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -147,11 +148,7 @@ export function PaperBibFields({ paper }: { paper: Paper }) {
         </select>
       </label>
       <Field label={t('标题')} value={paper.title} onSave={(v) => save({ title: v })} multiline />
-      <Field
-        label={t('作者（; 分隔）')}
-        value={paper.authors.join('; ')}
-        onSave={(v) => save({ authors: v.split(';').map((s) => s.trim()).filter(Boolean) })}
-      />
+      <AuthorList key={paper.id} value={paper.authors} onChange={(authors) => void save({ authors })} />
       <div className="grid2">
         <Field label={t('年份')} value={paper.year?.toString() ?? ''} onSave={(v) => save({ year: parseInt(v) || undefined })} />
         <Field
