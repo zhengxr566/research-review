@@ -1394,7 +1394,7 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .sheet-scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border); }
 .sheet { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
 .sheet th, .sheet td { position: relative; box-sizing: border-box; padding: 0; border-right: 1px solid #e6e4de; border-bottom: 1px solid #e6e4de; text-align: left; vertical-align: top; background: #fff; }
-.sheet th { position: sticky; top: 0; z-index: 3; height: 34px; padding: 0 22px 0 8px; vertical-align: middle; background: #eef1f3; font-weight: 600; cursor: pointer; user-select: none; }
+.sheet th { position: sticky; top: 0; z-index: 5; height: 34px; padding: 0 22px 0 8px; vertical-align: middle; background: #eef1f3; font-weight: 600; cursor: pointer; user-select: none; }
 .sheet th.auto { background: #f4f3ef; color: #57534c; font-weight: 500; }
 .sheet th > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet th > i { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; color: #aaa59c; }
@@ -1403,8 +1403,8 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .sheet th.filtered > i { color: var(--accent); }
 .sh-size { position: absolute; right: -4px; top: 0; bottom: 0; width: 9px; cursor: col-resize; z-index: 1; touch-action: none; }
 .sh-size:hover { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
-.sheet .sh-n { position: sticky; left: 0; z-index: 2; background: #f7f6f3; color: #96918a; text-align: center; font-size: 11px; cursor: default; user-select: none; }
-.sheet th.sh-n { z-index: 4; padding: 0; }
+.sheet .sh-n { position: sticky; left: 0; z-index: 4; background: #f7f6f3; color: #96918a; text-align: center; font-size: 11px; cursor: default; user-select: none; }
+.sheet th.sh-n { z-index: 7; padding: 0; }
 .sheet td.sh-n > span { display: block; padding-top: 7px; }
 .sheet td.sh-n > button { display: none; position: absolute; left: 8px; top: 3px; background: #f7f6f3; }
 .sheet tr:hover td.sh-n > button { display: inline-flex; }
@@ -1442,3 +1442,7 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .gb-bullets li.tall { box-sizing: border-box; padding-top: 3px; line-height: 16px; }
 .gb-bullets li.tall::before { top: 11px; }
 .gb-edit.wrap { display: block; height: 100%; min-height: 0; margin: 0; padding: 2px 0; border-radius: 0; box-shadow: none; line-height: 16px; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+.sheet td.fix { position: sticky; z-index: 2; }
+.sheet td.fix.on { z-index: 3; }
+.sheet th.fix { z-index: 6; }
+.sheet .fixlast { border-right: 2px solid #b9c2c8; }

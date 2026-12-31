@@ -44,6 +44,25 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
   const [colDrag, setColDrag] = useState<{ id: string; w: number } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0); // width of the scrolling area
+  const hasRows = all.length > 0;
+  useEffect(() => {
+    const el = tableRef.current;
+    if (!el) return;
+    const o = new ResizeObserver(() => setRoom(el.clientWidth));
+    o.observe(el);
+    return () => o.disconnect();
+  }, [hasRows]);
+  const wOf = (c: SheetCol) => (colDrag?.id === c.id ? colDrag.w : c.w);
+  /** where each fixed column stands; on a narrow screen only as many as leave room to scroll the others */
+  const fixed: number[] = [];
+  let fixedTo = 44;
+  for (const c of cols.slice(0, sheet.freeze ?? 0)) {
+    if (room && fixedTo + wOf(c) > room * 0.75) break;
+    fixed.push(fixedTo);
+    fixedTo += wOf(c);
+  }
+  const fix = (i: number) => (i < fixed.length ? { cls: ' fix' + (i === fixed.length - 1 ? ' fixlast' : ''), style: { left: fixed[i] } } : { cls: '', style: undefined });
   const undo = useRef<{ row: string; col: string; v: string }[][]>([]);
 
   const text = (r: SheetRow, c: SheetCol) => cellText(c, r, paperMap.get(r.paperId));
@@ -112,14 +131,16 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
     if (draft !== null) { const n = input.current?.value.length ?? 0; input.current?.setSelectionRange(n, n); }
   }, [draft === null]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    // keep the active cell in view, clear of the heading and the row numbers
+    // keep the active cell in view, clear of the heading, the row numbers and the fixed columns
     const td = input.current?.parentElement, box = tableRef.current;
     if (!td || !box) return;
     const a = td.getBoundingClientRect(), b = box.getBoundingClientRect();
     if (a.top < b.top + 36) box.scrollTop -= b.top + 36 - a.top;
     else if (a.bottom > b.bottom) box.scrollTop += Math.min(a.bottom - b.bottom + 8, a.top - b.top - 36);
-    if (a.left < b.left + 44) box.scrollLeft -= b.left + 44 - a.left;
-    else if (a.right > b.right) box.scrollLeft += Math.min(a.right - b.right + 8, a.left - b.left - 44);
+    if (sel && sel.c < fixed.length) return;
+    const k = b.width / box.offsetWidth || 1, edge = b.left + fixedTo * k; // the page may be shown enlarged
+    if (a.left < edge) box.scrollLeft -= (edge - a.left) / k;
+    else if (a.right > b.right) box.scrollLeft += Math.min(a.right - b.right + 8, a.left - edge) / k;
   }, [sel?.r, sel?.c]);
 
   const clear = () => box && void write(range((r, c) => (c.auto ? null : { row: r.id, col: c.id, v: '' })));
@@ -180,7 +201,12 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
   };
 
   // ---- columns ----
-  const setCols = (next: SheetCol[]) => db.sheets.update(sheet.id, { cols: next });
+  const setCols = (next: SheetCol[]) => {
+    // a column added or taken away among the fixed ones: the same others stay fixed
+    const n = sheet.freeze ?? 0, last = cols[n - 1], kept = cols.slice(0, n).filter((c) => next.some((x) => x.id === c.id));
+    const at = !last || next.length === cols.length ? n : kept.length ? Math.max(...kept.map((c) => next.findIndex((x) => x.id === c.id))) + 1 : 0;
+    return db.sheets.update(sheet.id, { cols: next, freeze: at });
+  };
   const addCol = async (at = cols.length) => {
     const n = await askText(t('新的一列'), '', t('列名，例如：理论框架'));
     if (n) await setCols([...cols.slice(0, at), newCol(n), ...cols.slice(at)]);
@@ -211,6 +237,8 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
       ...(c.auto ? [] : [{ label: t('重命名'), onClick: async () => { const n = await askText(t('重命名'), c.name); if (n) await setCols(cols.map((x) => (x.id === c.id ? { ...x, name: n } : x))); } }]),
       { label: t('在右侧插入一列…'), onClick: () => addCol(i + 1) },
       { label: t('文献信息列'), submenu: autoMenu(i + 1) },
+      ...(sheet.freeze === i + 1 ? [] : [{ label: t('固定到这一列'), onClick: () => db.sheets.update(sheet.id, { freeze: i + 1 }) }]),
+      ...(sheet.freeze ? [{ label: t('取消固定列'), onClick: () => db.sheets.update(sheet.id, { freeze: 0 }) }] : []),
       { label: t('左移'), disabled: i === 0, onClick: () => swap(i - 1) },
       { label: t('右移'), disabled: i === cols.length - 1, onClick: () => swap(i + 1) },
       { divider: true, label: '' },
@@ -274,7 +302,7 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
     setTimeout(async () => {
       const now = new Map((await db.sheetRows.where('sheetId').equals(sheet.id).toArray()).map((r) => [r.id, r]));
       const data = rows.map((r) => now.get(r.id) ?? r).map((r) => cols.map((c) => { const v = text(r, c); return c.auto === 'year' && /^\d{1,4}$/.test(v) ? +v : v; }));
-      downloadBlob(makeXlsx(sheet.name, cols.map((c) => ({ name: colName(c), width: c.w })), data), sheet.name.replace(/[\\/:*?"<>|]/g, '_') + '.xlsx');
+      downloadBlob(makeXlsx(sheet.name, cols.map((c) => ({ name: colName(c), width: c.w })), data, sheet.freeze), sheet.name.replace(/[\\/:*?"<>|]/g, '_') + '.xlsx');
       say(rows.length < all.length ? t('已导出筛选后的 {n} 行', { n: rows.length }) : t('已导出 {n} 行', { n: rows.length }));
     }, 50);
   };
@@ -313,7 +341,7 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
               <tr>
                 <th className="sh-n" />
                 {cols.map((c, i) => (
-                  <th key={c.id} className={(c.auto ? 'auto' : '') + (filters[c.id] ? ' filtered' : '')} onClick={(e) => colMenu(e, c, i)} onContextMenu={(e) => colMenu(e, c, i)} title={c.auto ? t('来自文献信息') : undefined}>
+                  <th key={c.id} style={fix(i).style} className={(c.auto ? 'auto' : '') + (filters[c.id] ? ' filtered' : '') + fix(i).cls} onClick={(e) => colMenu(e, c, i)} onContextMenu={(e) => colMenu(e, c, i)} title={c.auto ? t('来自文献信息') : undefined}>
                     <span>{colName(c)}</span>
                     <i><Icon name={filters[c.id] ? 'check' : 'chevronDown'} size={11} /></i>
                     <b className="sh-size" onPointerDown={(e) => resize(e, c)} onClick={(e) => e.stopPropagation()} title={t('拖动调整列宽')} />
@@ -333,7 +361,8 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
                     return (
                       <td
                         key={c.id}
-                        className={(c.auto ? 'auto' : '') + (inBox(y, x) ? ' in' : '') + (on ? ' on' : '')}
+                        className={(c.auto ? 'auto' : '') + (inBox(y, x) ? ' in' : '') + (on ? ' on' : '') + fix(x).cls}
+                        style={fix(x).style}
                         onPointerDown={(e) => cellDown(e, y, x)}
                         onPointerEnter={(e) => e.buttons === 1 && e.pointerType === 'mouse' && sel && draft === null && !colDrag && setEnd({ r: y, c: x })}
                         onDoubleClick={() => (c.auto ? paperMap.get(r.paperId)?.hasFile ? openPaper(r.paperId) : edit() : (primeKeyboard(), edit()))}
