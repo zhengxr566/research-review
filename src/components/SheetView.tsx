@@ -11,6 +11,7 @@ import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../sto
 import { parseRich, plainText, readRich, richHtml, writeRich, type Mark } from '../lib/rich';
 import { applyMark, MarkBar, marksHere, RichText } from './Rich';
 import { ColorPick, KeyList, SheetTabs } from './SheetParts';
+import { headDrag } from '../lib/headDrag';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -343,42 +344,9 @@ function Table({ sheet, all, papers, shown }: { sheet: Sheet; all: SheetRow[]; p
       setFillTo(to);
     }, () => (setFillTo(null), to && fill(from, to)));
   };
-  /** drag a column by its name or a row by its number (with a finger: hold it first, so that swiping still scrolls) */
   const dragHead = (e: React.PointerEvent, place: (x: number, y: number) => void, scroll: (x: number, y: number) => boolean, drop: () => void, off: () => void) => {
-    if (e.button !== 0) return;
     moved.current = false;
-    const x0 = e.clientX, y0 = e.clientY, touch = e.pointerType === 'touch', id = e.pointerId;
-    let on = false, held = !touch, x = x0, y = y0;
-    const start = () => ((on = true), (moved.current = true), commit(), document.body.classList.add('col-moving'));
-    const hold = touch ? window.setTimeout(() => ((held = true), start(), place(x, y)), 350) : 0;
-    const roll = window.setInterval(() => on && scroll(x, y) && place(x, y), 30);
-    const move = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
-      (x = ev.clientX), (y = ev.clientY);
-      if (!on) {
-        if (Math.hypot(x - x0, y - y0) < 6) return;
-        if (!held) return end();
-        start();
-      }
-      place(x, y);
-    };
-    const still = (ev: TouchEvent) => on && ev.preventDefault();
-    const esc = (ev: KeyboardEvent) => ev.key === 'Escape' && on && (ev.preventDefault(), ev.stopPropagation(), end());
-    const end = () => {
-      clearTimeout(hold), clearInterval(roll);
-      window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up), window.removeEventListener('pointercancel', end);
-      window.removeEventListener('touchmove', still), window.removeEventListener('keydown', esc, true);
-      document.body.classList.remove('col-moving');
-      off();
-    };
-    const up = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
-      const go = on;
-      end();
-      if (go) drop();
-    };
-    window.addEventListener('pointermove', move), window.addEventListener('pointerup', up), window.addEventListener('pointercancel', end);
-    window.addEventListener('touchmove', still, { passive: false }), window.addEventListener('keydown', esc, true);
+    headDrag(e, { start: () => ((moved.current = true), commit()), place, scroll, drop, off });
   };
   const colDown = (e: React.PointerEvent, c: SheetCol) => {
     const strip = tableRef.current!, row = (e.currentTarget as HTMLElement).parentElement!, x0 = e.clientX;

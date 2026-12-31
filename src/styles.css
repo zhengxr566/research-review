@@ -1522,3 +1522,8 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .nav-item.theme:hover .theme-add { display: inline-flex; }
 .nav-item.theme:hover .cnt { display: none; }
 @media (pointer: coarse) { .nav-item .theme-add { display: inline-flex; } }
+/* library list: columns dragged by their names */
+.paper-table th { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.paper-table th.moving .th-label { opacity: .4; }
+.paper-table th.drop-l { box-shadow: inset 3px 0 0 var(--accent); }
+.paper-table th.drop-r { box-shadow: inset -3px 0 0 var(--accent); }

@@ -23,6 +23,7 @@ import { askForm, confirmDialog, useMenu, useStore } from '../store';
 import PaperDetails from './PaperDetails';
 import { DT_PAPERS } from './Sidebar';
 import Icon from './Icon';
+import { headDrag } from '../lib/headDrag';
 import { t } from '../i18n';
 
 type SortKey = 'title' | 'authors' | 'year' | 'journal' | 'doi' | 'volume' | 'addedAt' | 'lastOpenedAt' | 'type' | 'colls';
@@ -65,6 +66,19 @@ function loadHidden(): ColKey[] {
     return DEFAULT_HIDDEN;
   }
 }
+/** the columns in the user's order; one that is new since then goes behind the column it follows by default */
+function loadOrder(): ColKey[] {
+  const all = COLS.map((c) => c.key);
+  let keys: ColKey[] = [];
+  try {
+    keys = [...new Set(JSON.parse(localStorage.getItem('rr.colOrder') || '[]') as ColKey[])].filter((k) => all.includes(k));
+  } catch {
+    /* default */
+  }
+  if (!keys.length) return all;
+  all.forEach((k, i) => keys.includes(k) || keys.splice(i ? keys.indexOf(all[i - 1]) + 1 : 0, 0, k));
+  return keys;
+}
 
 export default function LibraryView() {
   // the details column can be collapsed to an edge tab, like the card panel (gives the list the whole width on a tablet)
@@ -96,7 +110,39 @@ export default function LibraryView() {
   const [dragOver, setDragOver] = useState(false);
   const [widths, setWidths] = useState(loadWidths);
   const [hidden, setHidden] = useState(loadHidden);
-  const cols = COLS.filter((c) => !hidden.includes(c.key));
+  const [order, setOrder] = useState(loadOrder);
+  const cols = order.filter((k) => !hidden.includes(k)).map((k) => COLS.find((c) => c.key === k)!);
+  const [colMove, setColMove] = useState<{ key: ColKey; to: number } | null>(null);
+  const colMoved = useRef(false); // the click at the end of a drag does not sort
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const colDown = (e: React.PointerEvent, c: Col) => {
+    colMoved.current = false;
+    const row = (e.currentTarget as HTMLElement).parentElement!, wrap = wrapRef.current!;
+    let to = -1;
+    headDrag(e, {
+      start: () => (colMoved.current = true),
+      place: (x) => {
+        const ths = [...row.children].slice(3); // after the three icons
+        to = ths.findIndex((h) => { const r = h.getBoundingClientRect(); return x < r.left + r.width / 2; });
+        if (to < 0) to = ths.length;
+        setColMove({ key: c.key, to });
+      },
+      scroll: (x) => {
+        const b = wrap.getBoundingClientRect(), d = x > b.right - 40 ? 14 : x < b.left + 40 ? -14 : 0, was = wrap.scrollLeft;
+        wrap.scrollLeft += d;
+        return wrap.scrollLeft !== was;
+      },
+      drop: () => {
+        const from = cols.indexOf(c), before = cols[to]?.key, after = cols[cols.length - 1].key;
+        if (to < 0 || to === from || to === from + 1) return;
+        const next = order.filter((k) => k !== c.key); // hidden columns keep their places
+        next.splice(before ? next.indexOf(before) : next.indexOf(after) + 1, 0, c.key);
+        localStorage.setItem('rr.colOrder', JSON.stringify(next));
+        setOrder(next);
+      },
+      off: () => setColMove(null),
+    });
+  };
   const saveWidths = (n: Record<string, number>) => (localStorage.setItem('rr.colW', JSON.stringify(n)), n);
   const toggleCol = (k: ColKey) => {
     const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
@@ -120,10 +166,12 @@ export default function LibraryView() {
     window.addEventListener('mouseup', up);
   };
   const headerMenu = (e: React.MouseEvent) =>
+    document.body.classList.contains('col-moving') ? e.preventDefault() : // a held finger drags
     showMenu(e, [
-      ...COLS.filter((c) => c.key !== 'title').map((c) => ({ label: (hidden.includes(c.key) ? '　 ' : '✓ ') + c.label(), onClick: () => toggleCol(c.key) })),
+      ...order.filter((k) => k !== 'title').map((k) => COLS.find((c) => c.key === k)!).map((c) => ({ label: (hidden.includes(c.key) ? '　 ' : '✓ ') + c.label(), onClick: () => toggleCol(c.key) })),
       { divider: true, label: '' },
       { label: t('恢复默认列宽'), onClick: () => setWidths(saveWidths({ ...DEFAULT_WIDTHS })) },
+      { label: t('恢复默认列顺序'), onClick: () => (localStorage.removeItem('rr.colOrder'), setOrder(loadOrder())) },
     ]);
   const fileInput = useRef<HTMLInputElement>(null);
   const bibInput = useRef<HTMLInputElement>(null);
@@ -328,13 +376,20 @@ export default function LibraryView() {
     ]);
   };
 
-  const th = (c: Col) => (
-    <th key={c.key} className={c.cls} onClick={() => sortBy(c.key)} title={c.key === 'lastOpenedAt' ? t('最近一次打开阅读的时间') : undefined}>
+  const th = (c: Col, i: number) => (
+    <th
+      key={c.key}
+      className={c.cls + (colMove?.key === c.key ? ' moving' : '') + (colMove?.to === i ? ' drop-l' : colMove?.to === cols.length && i === cols.length - 1 ? ' drop-r' : '')}
+      onPointerDown={(e) => colDown(e, c)}
+      onClick={() => !colMoved.current && sortBy(c.key)}
+      title={(c.key === 'lastOpenedAt' ? t('最近一次打开阅读的时间') + '\n' : '') + t('点击排序，按住拖动可换位置，右键选择显示哪些列')}
+    >
       <span className="th-label">{c.label()} {sort.key === c.key ? (sort.dir === 1 ? '▲' : '▼') : ''}</span>
       {c.key !== 'title' && (
         <span
           className="col-resize"
           title={t('拖动调整列宽，双击恢复')}
+          onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => startResize(e, c)}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => (e.stopPropagation(), setWidths((s) => saveWidths({ ...s, [c.key]: c.width })))}
@@ -427,7 +482,7 @@ export default function LibraryView() {
             }}
           />
         </div>
-        <div className="table-wrap" data-tour="library">
+        <div className="table-wrap" data-tour="library" ref={wrapRef}>
           <table className="paper-table" style={{ minWidth: 102 + 260 + cols.reduce((s, c) => s + (c.key === 'title' ? 0 : widths[c.key] ?? c.width), 0) }}>
             <colgroup>
               <col style={{ width: 34 }} />
