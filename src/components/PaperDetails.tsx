@@ -25,18 +25,20 @@ function Field({
   onSave,
   multiline,
   placeholder,
+  title,
 }: {
   label: string;
   value: string;
   onSave: (v: string) => void;
   multiline?: boolean;
   placeholder?: string;
+  title?: string;
 }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   const commit = () => v !== value && onSave(v);
   return (
-    <label className="field">
+    <label className="field" title={title}>
       <span>{label}</span>
       {multiline ? (
         <textarea value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} rows={4} />
@@ -122,6 +124,7 @@ export function TagEditor({ tags, onChange, placeholder = t('添加标签，回�
  * itself: shown in the library's details and on the paper's source card, which share the same record.
  */
 export function PaperBibFields({ paper }: { paper: Paper }) {
+  const [keySaves, setKeySaves] = useState(0); // shows the key as it was saved, also when it came out as before
   const setStatus = useStore((s) => s.setStatus);
   const save = (changes: Partial<Paper>) => updatePaper(paper.id, changes);
   const fetchDoi = async () => {
@@ -151,7 +154,13 @@ export function PaperBibFields({ paper }: { paper: Paper }) {
       />
       <div className="grid2">
         <Field label={t('年份')} value={paper.year?.toString() ?? ''} onSave={(v) => save({ year: parseInt(v) || undefined })} />
-        <Field label={t('引用键')} value={paper.citeKey} onSave={(v) => v && save({ citeKey: v.replace(/\s/g, '') })} />
+        <Field
+          key={paper.id + keySaves}
+          label={t('引用键')}
+          value={paper.citeKey}
+          title={paper.keyOwn ? t('自己写的引用键，不会自动改变；清空后恢复为自动') : t('随作者和年份自动更新，Memo 和论文里的引用一起更新；自己改过之后就不再自动改变')}
+          onSave={(v) => void save({ citeKey: v }).then(() => setKeySaves((n) => n + 1))}
+        />
       </div>
       <Field label={venueLabel(paperType(paper))} value={paper.journal ?? ''} onSave={(v) => save({ journal: v })} />
       {['article', 'inproceedings', 'misc'].includes(paperType(paper)) ? (

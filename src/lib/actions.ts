@@ -4,7 +4,7 @@ import { db, type Annotation, type Paper, type Topic, type TopicItem, type Topic
 import { extractInfo } from './pdf';
 import { allPdfIds, deletePdfs, readPdf, savePdf } from './storage';
 import { resolveMetadata } from './crossref';
-import { makeCiteKey, parseBibTeX } from './citation';
+import { isAutoKey, makeCiteKey, parseBibTeX, renameCite } from './citation';
 import { t } from '../i18n';
 
 export const PALETTE = ['#fde047', '#86efac', '#93c5fd', '#f9a8d4', '#fdba74', '#c4b5fd', '#5eead4', '#fca5a5'];
@@ -101,7 +101,56 @@ export async function attachPdf(paperId: string, file: File) {
 }
 
 export async function updatePaper(id: string, changes: Partial<Paper>) {
-  await db.papers.update(id, changes);
+  if (!['authors', 'year', 'title', 'citeKey'].some((k) => k in changes)) return void (await db.papers.update(id, changes));
+  await db.transaction('rw', db.papers, db.topicDocs, async () => {
+    const was = await db.papers.get(id);
+    if (!was) return;
+    const next: Paper = { ...was, ...changes };
+    let key = was.citeKey;
+    if ('citeKey' in changes) {
+      // written by the user: kept from now on; emptied: made from author and year again
+      const own = (changes.citeKey ?? '').replace(/[\s,;@[\]{}]/g, '');
+      const taken = await otherKeys(was);
+      key = own || makeCiteKey(next, taken);
+      if (own) for (let i = 0; taken.has(key); i++) key = own + String.fromCharCode(97 + i);
+      changes = { ...changes, keyOwn: own ? true : undefined };
+    } else if (isAutoKey(was) && !isAutoKey(next)) key = makeCiteKey(next, await otherKeys(was));
+    await db.papers.update(id, { ...changes, citeKey: key });
+    await citeRenamed(was.citeKey, key);
+  });
+}
+/** the keys of all other papers (the paper's own key counts if another one has it too) */
+async function otherKeys(p: Paper): Promise<Set<string>> {
+  const keys = (await db.papers.orderBy('citeKey').keys()) as string[];
+  const at = keys.indexOf(p.citeKey);
+  if (at >= 0) keys.splice(at, 1);
+  return new Set(keys);
+}
+/** memos and drafts follow a changed key, unless another paper still has the old one */
+async function citeRenamed(from: string, to: string) {
+  if (from === to || !from || (await db.papers.where('citeKey').equals(from).count())) return;
+  for (const d of await db.topicDocs.toArray()) {
+    const content = renameCite(d.content, from, to);
+    if (content !== d.content) await db.topicDocs.update(d.id, { content, updatedAt: Date.now() });
+  }
+}
+/** keys that no longer fit author and year (corrected before keys followed them), with what they would become */
+export async function staleKeys(ids: string[]) {
+  const list = (await db.papers.bulkGet(ids)).filter((p): p is Paper => !!p && !p.keyOwn && !isAutoKey(p));
+  const keys = new Set((await db.papers.orderBy('citeKey').keys()) as string[]);
+  return list.map((p) => {
+    const to = makeCiteKey(p, keys);
+    keys.add(to);
+    return { id: p.id, from: p.citeKey, to };
+  });
+}
+export async function renewKeys(list: { id: string; from: string; to: string }[]) {
+  await db.transaction('rw', db.papers, db.topicDocs, async () => {
+    for (const k of list) {
+      await db.papers.update(k.id, { citeKey: k.to });
+      await citeRenamed(k.from, k.to);
+    }
+  });
 }
 
 export async function deletePapers(ids: string[]) {
@@ -430,7 +479,7 @@ export async function refreshMetadata(ids: string[], onProgress?: (msg: string) 
     try {
       const cr = await resolveMetadata(p);
       if (cr) {
-        await db.papers.update(id, cr);
+        await updatePaper(id, cr);
         n++;
       }
     } catch {

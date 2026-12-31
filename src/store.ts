@@ -133,9 +133,9 @@ export async function askText(title: string, value = '', placeholder = '') {
   const v = r?.v?.trim();
   return v ? v : null;
 }
-export async function confirmDialog(title: string, message: string, okText = t('删除')) {
+export async function confirmDialog(title: string, message: string, okText = t('删除'), danger = true) {
   const r = await new Promise<Record<string, string> | null>((resolve) =>
-    useDialog.getState().open({ title, message, okText, danger: true, resolve }),
+    useDialog.getState().open({ title, message, okText, danger, resolve }),
   );
   return r !== null;
 }

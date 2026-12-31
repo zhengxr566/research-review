@@ -98,6 +98,17 @@ export function makeCiteKey(p: Pick<Paper, 'authors' | 'year' | 'title'>, existi
   return key;
 }
 
+/** whether the key is the one made from author and year (perhaps with a letter behind it), not one of the user's own */
+export function isAutoKey(p: Paper): boolean {
+  const base = makeCiteKey(p, new Set());
+  return !p.keyOwn && p.citeKey.startsWith(base) && /^[a-z]?$/.test(p.citeKey.slice(base.length));
+}
+/** [@old] → [@new] in a text, also among several: [@a; @old, p. 3] */
+export function renameCite(md: string, from: string, to: string): string {
+  const one = new RegExp('(^\\[|;\\s*)@' + from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[\\s,;\\]])', 'g');
+  return md.replace(/\[@[^[\]]*\]/g, (g) => g.replace(one, (_, before: string) => before + '@' + to));
+}
+
 export function toBibTeX(p: Paper): string {
   const f: [string, string | undefined][] = [
     ['title', p.title],

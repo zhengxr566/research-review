@@ -67,6 +67,11 @@ const WritingPanel = forwardRef<WritingHandle, { topic: Topic; items: TopicItem[
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id]);
 
+  // changed from outside (a citation key was renamed, or another device wrote)
+  useEffect(() => {
+    if (active && !pending.current) setText(active.content);
+  }, [active?.content]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const change = (v: string) => {
     setText(v);
     if (!active) return;

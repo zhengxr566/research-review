@@ -424,7 +424,7 @@ table.matrix td:first-child { text-align: left; }
 .modal-back { position: fixed; inset: 0; background: rgba(38, 33, 25, 0.28); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; padding-top: 15vh; z-index: 100; animation: fade 0.12s; }
 .modal { background: var(--surface); border-radius: 14px; padding: 20px 22px 18px; width: 440px; max-width: 92vw; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 12px; animation: pop 0.14s ease-out; }
 .modal h3 { margin: 0; font-size: 15.5px; font-weight: 600; }
-.modal p { margin: 0; color: var(--muted); line-height: 1.65; }
+.modal p { margin: 0; color: var(--muted); line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
 .storage-modal { width: 480px; outline: none; }
 .storage-modal section { display: flex; flex-direction: column; gap: 5px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .storage-modal h4 { margin: 0; font-size: 13px; font-weight: 600; }

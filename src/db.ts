@@ -19,6 +19,7 @@ export interface Paper {
   tags: string[];
   collectionIds: string[];
   citeKey: string;
+  keyOwn?: boolean; // the user wrote the citation key: it no longer follows author and year
   favorite: boolean;
   read: boolean;
   addedAt: number;
