@@ -2,7 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useRef, useState } from 'react';
 import { db, type Category, type Paper, type TopicItem } from '../db';
 import { allFolders } from '../lib/themes';
-import { addCategory, deleteTopicItem, moveTopicItem, PALETTE, updateTopic, updateTopicItem } from '../lib/actions';
+import { addCategory, deleteTopicItem, moveTopicItem, updateTopic, updateTopicItem } from '../lib/actions';
+import { markInk, markName, PALETTE } from '../lib/marks';
 import { inTextCitation } from '../lib/citation';
 import { askText, confirmDialog, useMenu, useStore } from '../store';
 import { TagEditor } from './PaperDetails';
@@ -160,7 +161,7 @@ export default function TopicView({ topicId }: { topicId: string }) {
       { label: t('重命名分类'), onClick: async () => { const n = await askText(t('重命名分类'), c.name); if (n) updateTopic(topic.id, { categories: topic.categories.map((x) => (x.id === c.id ? { ...x, name: n } : x)) }); } },
       {
         label: t('更换颜色'),
-        submenu: PALETTE.map((col) => ({ label: '■ ' + col, onClick: () => updateTopic(topic.id, { categories: topic.categories.map((x) => (x.id === c.id ? { ...x, color: col } : x)) }) })),
+        submenu: PALETTE.map((col) => ({ label: t(markName(col)), swatch: markInk(col), onClick: () => updateTopic(topic.id, { categories: topic.categories.map((x) => (x.id === c.id ? { ...x, color: col } : x)) }) })),
       },
       { label: t('上移'), disabled: idx === 0, onClick: () => { const cs = [...topic.categories]; [cs[idx - 1], cs[idx]] = [cs[idx], cs[idx - 1]]; updateTopic(topic.id, { categories: cs }); } },
       { label: t('下移'), disabled: idx === topic.categories.length - 1, onClick: () => { const cs = [...topic.categories]; [cs[idx + 1], cs[idx]] = [cs[idx], cs[idx + 1]]; updateTopic(topic.id, { categories: cs }); } },
@@ -243,7 +244,7 @@ export default function TopicView({ topicId }: { topicId: string }) {
                 >
                   <div className="cat-head" onContextMenu={(e) => cat && catMenu(e, cat, idx)}>
                     <span className="caret" onClick={() => setCollapsed((c) => ({ ...c, [key]: !c[key] }))}><Icon name={collapsed[key] ? 'chevronRight' : 'chevronDown'} size={13} /></span>
-                    <span className="cat-dot" style={{ background: cat?.color ?? '#d4d4d8' }} />
+                    <span className="cat-dot" style={{ background: cat ? markInk(cat.color) : '#d4d4d8' }} />
                     <b>{cat?.name ?? t('未分类')}</b>
                     <span className="cnt">{its.length}</span>
                     <div className="spacer" />

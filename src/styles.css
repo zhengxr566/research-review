@@ -264,13 +264,15 @@ body.row-resizing { cursor: row-resize; user-select: none; }
 .pdf-page.placing .textLayer { pointer-events: none; }
 .pdf-page .page-num { position: absolute; bottom: -17px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--faint); }
 .hl-layer { position: absolute; inset: 0; pointer-events: none; }
-.hl { position: absolute; mix-blend-mode: multiply; opacity: 0.5; border-radius: 2px; }
-.hl.in-topic { box-shadow: inset 0 -2px 0 rgba(44, 74, 94, 0.8); }
+/* the strokes of one mark are blended as one, so lines that overlap do not darken */
+.hl-set { position: absolute; inset: 0; mix-blend-mode: multiply; }
+.hl { position: absolute; border-radius: 3px; }
+.hl.in-topic { box-shadow: inset 0 -1.5px 0 currentColor; }
 .hl.flash, .sticky.flash { animation: flash 0.6s ease-in-out 3; }
-@keyframes flash { 50% { opacity: 1; filter: saturate(2.5); } }
+@keyframes flash { 50% { filter: saturate(2.2) brightness(.93); } }
 .sticky {
   position: absolute; transform: translate(-50%, -50%); pointer-events: none; width: 28px; height: 28px;
-  display: grid; place-items: center; background: #fde68a; color: #92400e; border-radius: 8px; box-shadow: var(--shadow-md);
+  display: grid; place-items: center; background: #fcebaa; color: #7d5a14; border-radius: 8px; box-shadow: var(--shadow-md);
 }
 .textLayer ::selection { background: rgba(44, 74, 94, 0.22); }
 
@@ -284,6 +286,8 @@ body.row-resizing { cursor: row-resize; user-select: none; }
 .ann-pop { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; max-width: 320px; }
 .swatch { width: 18px; height: 18px; border-radius: 50%; cursor: pointer; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); transition: transform 0.1s; }
 .swatch:hover { transform: scale(1.18); }
+.swatch.mark { box-shadow: inset 0 0 0 1.5px currentColor; }
+.swatch.mark.on { box-shadow: inset 0 0 0 1.5px currentColor, 0 0 0 2px var(--surface), 0 0 0 3.5px currentColor; }
 .topic-pop { position: absolute; z-index: 21; }
 .add-topic {
   width: 360px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);

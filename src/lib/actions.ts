@@ -5,9 +5,8 @@ import { extractInfo } from './pdf';
 import { allPdfIds, deletePdfs, readPdf, savePdf } from './storage';
 import { resolveMetadata } from './crossref';
 import { isAutoKey, makeCiteKey, parseBibTeX, renameCite } from './citation';
+import { PALETTE } from './marks';
 import { t } from '../i18n';
-
-export const PALETTE = ['#fde047', '#86efac', '#93c5fd', '#f9a8d4', '#fdba74', '#c4b5fd', '#5eead4', '#fca5a5'];
 
 async function citeKeys(): Promise<Set<string>> {
   const all = await db.papers.toArray();

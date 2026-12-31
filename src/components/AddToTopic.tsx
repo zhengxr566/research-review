@@ -5,6 +5,7 @@ import { allFolders } from '../lib/themes';
 import { addCategory, createTopic } from '../lib/actions';
 import { TagEditor } from './PaperDetails';
 import Icon from './Icon';
+import { markInk, markWash } from '../lib/marks';
 import { t } from '../i18n';
 
 export interface AddToTopicResult {
@@ -72,7 +73,7 @@ export default function AddToTopic({ text, onDone, onCancel }: { text: string; o
           <div className="chips">
             <span className={'cat-chip' + (categoryId === '' ? ' on' : '')} onClick={() => setCategoryId('')}>{t('未分类')}</span>
             {topic.categories.map((c) => (
-              <span key={c.id} className={'cat-chip' + (categoryId === c.id ? ' on' : '')} style={{ borderColor: c.color, background: categoryId === c.id ? c.color : undefined }} onClick={() => setCategoryId(c.id)}>
+              <span key={c.id} className={'cat-chip' + (categoryId === c.id ? ' on' : '')} style={{ borderColor: markInk(c.color), background: categoryId === c.id ? markWash(c.color) : undefined }} onClick={() => setCategoryId(c.id)}>
                 {c.name}
               </span>
             ))}

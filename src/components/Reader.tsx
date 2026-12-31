@@ -3,7 +3,8 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { db, type Annotation, type NRect, type OcrPage, type OutlineEntry } from '../db';
 import { cancelOcr, clearOcr, looksScanned, needsSpace, runOcr, type OcrProgress } from '../lib/ocr';
-import { addAnnotation, addExcerptToTopic, deleteAnnotation, downloadPdfs, PALETTE, updatePaper } from '../lib/actions';
+import { addAnnotation, addExcerptToTopic, deleteAnnotation, downloadPdfs, updatePaper } from '../lib/actions';
+import { markInk, markName, markWash, PALETTE } from '../lib/marks';
 import { loadPdf, pdfjs } from '../lib/pdf';
 import { findOnPage, indexPage, normQuery, type Hit, type PageIndex } from '../lib/pdfSearch';
 import { readPdf } from '../lib/storage';
@@ -232,14 +233,14 @@ function PdfPage({
               <Icon name="note" size={18} />
             </div>
           ) : (
-            a.rects.map((r, i) => (
+            <div key={a.id} className="hl-set">{a.rects.map((r, i) => (
               <div
-                key={a.id + i}
+                key={i}
                 className={'hl' + (flashId === a.id ? ' flash' : '') + (a.topicItemIds?.length ? ' in-topic' : '')}
                 data-ann={a.id}
-                style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, background: a.color }}
+                style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, background: markWash(a.color), color: markInk(a.color) }}
               />
-            ))
+            ))}</div>
           ),
         )}
       </div>
@@ -1051,7 +1052,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
             {sel?.pane === pane && !showTopicPanel && (
               <FitPop className="sel-toolbar" x={sel.x} y={sel.y} top={sel.top} scroller={pane ? pane1 : pane0} onMouseUp={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
                 {HL_COLORS.map((c) => (
-                  <span key={c} className="swatch" style={{ background: c }} title={t('高亮')} onClick={() => highlight(c)} />
+                  <span key={c} className="swatch mark" style={{ background: markWash(c), color: markInk(c) }} title={t('高亮') + ' · ' + t(markName(c))} onClick={() => highlight(c)} />
                 ))}
                 <button
                   onClick={async () => {
@@ -1100,7 +1101,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 {activeAnn.ann.kind === 'highlight' && (
                   <div className="row gap">
                     {HL_COLORS.map((c) => (
-                      <span key={c} className="swatch" style={{ background: c }} onClick={() => (db.annotations.update(activeAnn.ann.id, { color: c }), setActiveAnn(null))} />
+                      <span key={c} className={'swatch mark' + (activeAnn.ann.color === c ? ' on' : '')} style={{ background: markWash(c), color: markInk(c) }} title={t(markName(c))} onClick={() => (db.annotations.update(activeAnn.ann.id, { color: c }), setActiveAnn(null))} />
                     ))}
                   </div>
                 )}
@@ -1149,7 +1150,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
                 <div
                   key={a.id}
                   className="ann-card"
-                  style={{ borderLeftColor: a.color }}
+                  style={{ borderLeftColor: markInk(a.color) }}
                   onClick={() => {
                     scrollToPage(a.page, a.rects[0]?.y ?? 0);
                     setFlashId(a.id);

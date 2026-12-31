@@ -4,6 +4,7 @@ import { downloadBlob } from '../lib/actions';
 import { inTextCitation } from '../lib/citation';
 import { useStore } from '../store';
 import Icon from './Icon';
+import { markInk } from '../lib/marks';
 import { t } from '../i18n';
 
 type Mode = 'catlabel' | 'label' | 'matrix';
@@ -185,7 +186,7 @@ export default function TopicTable({
                     <>
                       {spans[i] > 0 && (
                         <td rowSpan={spans[i]} className="cat-cell">
-                          <span className="cat-dot" style={{ background: r.category!.color }} />
+                          <span className="cat-dot" style={{ background: markInk(r.category!.color) }} />
                           {r.category!.name}
                         </td>
                       )}
