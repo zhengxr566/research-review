@@ -6,6 +6,9 @@ export const joinName = (n: Name): string => {
   return f && g ? `${f}, ${g}` : f || g;
 };
 
+/** "Harb, Ph.D.": what follows the comma is no given name */
+export const DEGREE = /^(ph\.?\s?d|m\.?\s?d|dr|m\.?\s?sc|b\.?\s?sc|m\.?\s?eng|p\.?\s?e|jr|sr)\.?$/i;
+
 const KANJI_NAME = /^([\u3040-\u30ff\u3400-\u9fff々]{1,3})[\s\u3000]+([\u3040-\u30ff\u3400-\u9fff々]{1,4})$/;
 /** `typed`: just written by the user, so "高野 太郎" is taken apart too; stored names without a comma are shown whole */
 export function readName(a: string, typed = false): Name {

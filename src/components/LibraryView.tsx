@@ -15,8 +15,6 @@ import {
   importPdfFiles,
   refreshMetadata,
   removePapersFromCollection,
-  renewKeys,
-  staleKeys,
   updatePaper,
 } from '../lib/actions';
 import { authorShort, paperType, PAPER_TYPES, toBibTeX, toRIS, typeLabel } from '../lib/citation';
@@ -358,16 +356,6 @@ export default function LibraryView() {
           const n = await refreshMetadata(ids, setStatus);
           setStatus(t('已更新 {n}/{m} 篇', { n, m: ids.length }));
           setTimeout(() => setStatus(''), 3000);
-        },
-      },
-      {
-        label: t('按作者和年份更新引用键…'),
-        onClick: async () => {
-          const list = await staleKeys(ids);
-          if (!list.length) {
-            setStatus(t('引用键已经和作者、年份一致'));
-            setTimeout(() => setStatus(''), 3000);
-          } else if (await confirmDialog(t('更新引用键'), t('更新 {n} 个引用键？Memo 和论文里的引用会一起更新；在别处用过旧键的（Word、LaTeX）需要重新导出 BibTeX。', { n: list.length }) + '\n\n' + list.slice(0, 10).map((k) => k.from + ' → ' + k.to).join('\n') + (list.length > 10 ? '\n…' : ''), t('更新'), false)) await renewKeys(list);
         },
       },
       { label: t('导出 BibTeX'), onClick: () => downloadBlob(new Blob([papers.filter((x) => ids.includes(x.id)).map(toBibTeX).join('\n\n')]), 'references.bib') },

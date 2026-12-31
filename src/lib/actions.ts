@@ -5,6 +5,7 @@ import { extractInfo } from './pdf';
 import { allPdfIds, deletePdfs, readPdf, savePdf } from './storage';
 import { resolveMetadata } from './crossref';
 import { isAutoKey, lastName, makeCiteKey, parseBibTeX, renameCite } from './citation';
+import { DEGREE, readName, splitNames } from './names';
 import { PALETTE } from './marks';
 import { t } from '../i18n';
 
@@ -82,7 +83,8 @@ export async function importBibTeX(text: string, collectionId?: string | null) {
     const p = newPaper({ ...e, collectionIds: collectionId ? [collectionId] : [] });
     let key = e.citeKey && !keys.has(e.citeKey) ? e.citeKey : makeCiteKey(p, keys);
     keys.add(key);
-    await db.papers.add({ ...p, citeKey: key });
+    const paper: Paper = { ...p, citeKey: key };
+    await db.papers.add(isAutoKey(paper) ? paper : { ...paper, keyOwn: true }); // the file's own key may be in use in LaTeX
   }
   return entries.length;
 }
@@ -133,22 +135,20 @@ async function citeRenamed(from: string, to: string) {
     if (content !== d.content) await db.topicDocs.update(d.id, { content, updatedAt: Date.now() });
   }
 }
-/** keys that no longer fit author and year (corrected before keys followed them), with what they would become */
-export async function staleKeys(ids: string[]) {
-  const list = (await db.papers.bulkGet(ids)).filter((p): p is Paper => !!p && !p.keyOwn && !isAutoKey(p));
-  const keys = new Set((await db.papers.orderBy('citeKey').keys()) as string[]);
-  return list.map((p) => {
-    const to = makeCiteKey(p, keys);
-    keys.add(to);
-    return { id: p.id, from: p.citeKey, to };
-  });
-}
-export async function renewKeys(list: { id: string; from: string; to: string }[]) {
-  await db.transaction('rw', db.papers, db.topicDocs, async () => {
-    for (const k of list) {
-      await db.papers.update(k.id, { citeKey: k.to });
-      await citeRenamed(k.from, k.to);
+/**
+ * Keys that do not fit author and year (corrected before keys followed them, or made by an earlier version) are made
+ * again; memos and drafts follow, keys the user wrote stay. Returns how many changed.
+ */
+export async function renewKeys(): Promise<number> {
+  return db.transaction('rw', db.papers, db.topicDocs, async () => {
+    // the oldest first, so that every device gives the same letters to papers of one author and year
+    const list = (await db.papers.toArray()).filter((p) => !p.keyOwn && !isAutoKey(p)).sort((x, y) => x.addedAt - y.addedAt || (x.id < y.id ? -1 : 1));
+    for (const p of list) {
+      const to = makeCiteKey(p, await otherKeys(p));
+      await db.papers.update(p.id, { citeKey: to });
+      await citeRenamed(p.citeKey, to);
     }
+    return list.length;
   });
 }
 
@@ -446,19 +446,27 @@ export function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const CJK = '[\\u3000-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef]';
+const BROKEN_LINE = new RegExp(`(${CJK})[^\\S\\n]*\\n\\s*(?=${CJK})`, 'g');
 /** a readable file name for a paper's PDF: 「高野, 佐々木 - 2007 - 景観の分析手法.pdf」; three authors or more: 「Smith et al. - …」 */
 export function pdfFileName(p: Paper) {
-  // 「高野 太郎」 has the family name first, unlike "Taro Takano"
-  const family = (n: string) => (!n.includes(',') && /^[\u3005\u3040-\u30ff\u3400-\u9fff]/.test(n.trim()) ? n.trim().split(/\s+/)[0] : lastName(n));
-  const names = p.authors.map(family).filter(Boolean);
+  // 「高野 太郎」 has the family name first, unlike "Taro Takano"; an organisation's name stays whole
+  const family = (n: string) => {
+    const { fam, giv } = readName(n, true);
+    return giv && !DEGREE.test(giv) ? fam : /[\u3040-\u30ff\u3400-\u9fff]/.test(fam) ? fam : lastName(fam);
+  };
+  const names = p.authors.flatMap(splitNames).map(family).filter(Boolean);
   const who = names.length > 2 ? names[0] + ' et al.' : names.join(', ');
-  const clean = (v: string) => v.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = (v: string) => v.replace(BROKEN_LINE, '$1').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
   const head = [who, p.year].filter(Boolean).map((v) => clean(String(v)) + ' - ').join('');
   // file systems allow 255 bytes; a Japanese character takes three
   const size = (v: string) => new TextEncoder().encode(v).length;
-  const title = [...clean(p.title || p.fileName?.replace(/\.pdf$/i, '') || 'paper')];
+  const full = clean(p.title || p.fileName?.replace(/\.pdf$/i, '') || 'paper');
+  const title = [...full];
   while (title.length > 1 && size(head + title.join('')) > 240) title.pop();
-  return head + title.join('').trim() + '.pdf';
+  let short = title.join('');
+  if (/^[a-z]/i.test(full.slice(short.length))) short = short.replace(/(\s)[a-z]+$/i, '$1'); // not in the middle of a word
+  return head + short.trim() + '.pdf';
 }
 
 /** save papers' PDFs to the computer (the Downloads folder, or where the browser asks); returns how many */

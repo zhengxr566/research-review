@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { db } from './db';
-import { downloadBlob, exportBackup, importBackup } from './lib/actions';
+import { downloadBlob, exportBackup, importBackup, renewKeys } from './lib/actions';
 import { flush, isDesktop, isWeb, libraryFolder, onSaveError, syncNow, unsyncedCount } from './lib/storage';
 import { getGhConfig, useSync } from './lib/github';
 import AuthorList from './components/AuthorList';
@@ -219,6 +219,20 @@ export default function App() {
       .catch((e) => console.error('card migration', e));
   }, []);
   const sync = useSync();
+  // citation keys from before they followed author and year: once per start, with the newest data where there is a sync
+  const keysDone = useRef(false);
+  useEffect(() => {
+    if (keysDone.current || (getGhConfig() && sync.state !== 'ok')) return;
+    keysDone.current = true;
+    renewKeys()
+      .then((n) => {
+        if (!n) return;
+        setStatus(t('已按作者和年份更新 {n} 个引用键', { n }));
+        setTimeout(() => setStatus(''), 6000);
+      })
+      .catch((e) => console.error('citation keys', e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sync.state]);
   const [showSync, setShowSync] = useState(false);
   const [showStorage, setShowStorage] = useState(false);
   // a PDF too large for GitHub was added: it stays on this device only
