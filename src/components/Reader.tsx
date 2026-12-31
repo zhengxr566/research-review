@@ -16,6 +16,7 @@ import AddToTopic from './AddToTopic';
 import PaperDetails from './PaperDetails';
 import PaperCards, { type CardDraft } from './PaperCards';
 import { sourceIdFor } from '../lib/cards';
+import { ancestors, foldKey, hasKids, levelAll, levelByNumber, loadFolds, saveFolds } from '../lib/toc';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -796,6 +797,21 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
   const [, tocBump] = useState(0);
   if (tocDb !== tocSeen.current && !tocPending.current) (tocSeen.current = tocDb), (tocRef.current = tocDb);
   const toc = tocRef.current;
+  const [folds, setFolds] = useState(() => loadFolds(paperId));
+  const fold = (change: (s: Set<string>) => void) =>
+    setFolds((s) => {
+      const n = new Set(s);
+      change(n);
+      saveFolds(paperId, n);
+      return n;
+    });
+  const isFolded = (i: number) => hasKids(toc, i) && folds.has(foldKey(toc[i]));
+  /** an entry just added, moved or indented must be in sight */
+  const showToc = (i: number) => {
+    const list = tocRef.current;
+    const up = ancestors(list, i).map((j) => foldKey(list[j]));
+    if (up.some((k) => folds.has(k))) fold((s) => up.forEach((k) => s.delete(k)));
+  };
   const saveToc = (list: OutlineEntry[]) => {
     tocRef.current = list;
     tocPending.current++;
@@ -809,15 +825,19 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     const list = [...tocRef.current];
     let at = list.length;
     for (let i = list.length - 1; i >= 0; i--) if (list[i].page <= p) { at = i + 1; break; } else at = i;
-    list.splice(at, 0, { title, page: p, level: list[at - 1]?.level ?? 0 });
+    list.splice(at, 0, { title, page: p, level: levelByNumber(list.slice(0, at), title) ?? list[at - 1]?.level ?? 0 });
     saveToc(list);
+    showToc(at);
     if (edit) setTocEdit({ i: at, text: title });
   };
   const changeToc = (i: number, ch: Partial<OutlineEntry> | null) => {
     const list = tocRef.current.map((e) => ({ ...e }));
+    const was = foldKey(list[i]);
     if (ch) Object.assign(list[i], ch);
     else list.splice(i, 1);
     saveToc(list);
+    if (folds.has(was)) fold((s) => (s.delete(was), ch && s.add(foldKey(list[i]))));
+    if (ch?.level !== undefined) showToc(i);
   };
   const moveToc = (i: number, d: -1 | 1) => {
     const j = i + d;
@@ -825,6 +845,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     const list = [...tocRef.current];
     [list[i], list[j]] = [list[j], list[i]];
     saveToc(list);
+    showToc(i), showToc(j);
   };
   const indentToc = (i: number, d: -1 | 1) => {
     const max = i ? tocRef.current[i - 1].level + 1 : 0;
@@ -836,7 +857,10 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     setTocEdit(null);
     if (!tocRef.current[i]) return;
     if (!text.trim()) return tocRef.current[i].title ? undefined : changeToc(i, null); // a new entry left empty goes away
-    if (keep && text.trim() !== tocRef.current[i].title) changeToc(i, { title: text.trim() });
+    const e = tocRef.current[i];
+    // a new entry takes its level from its number, unless Tab already set one
+    const level = !e.title && e.level === (tocRef.current[i - 1]?.level ?? 0) ? levelByNumber(tocRef.current.slice(0, i), text) : undefined;
+    if (keep && text.trim() !== e.title) changeToc(i, { title: text.trim(), ...(level === undefined ? {} : { level }) });
     else if (!keep && !tocRef.current[i].title) changeToc(i, null);
   };
   const tocMenu = (e: React.MouseEvent, i: number) =>
@@ -851,18 +875,41 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       { divider: true, label: '' },
       { label: t('删除'), danger: true, onClick: () => changeToc(i, null) },
     ]);
-  const renderToc = () => (
+  const renderToc = () => {
+    const parents = toc.map((_, i) => i).filter((i) => hasKids(toc, i));
+    const hidden = toc.map((_, i) => ancestors(toc, i).some(isFolded));
+    // the page being read lies in a folded part: its folded entry is marked instead
+    const here = tocHere >= 0 && hidden[tocHere] ? ancestors(toc, tocHere).filter((i) => !hidden[i])[0] : tocHere;
+    const byNumber = toc.length > 1 && toc.every((e) => !e.level) ? levelAll(toc) : null;
+    const open = parents.some((i) => !isFolded(i));
+    return (
     <div className="outline">
-      {toc.map((e, i) => (
+      {parents.length > 0 && (
+        <button className="toc-all" onClick={() => fold((s) => parents.forEach((i) => (open ? s.add(foldKey(toc[i])) : s.delete(foldKey(toc[i])))))}>
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /> {open ? t('全部折叠') : t('全部展开')}
+        </button>
+      )}
+      {toc.map((e, i) => hidden[i] ? null : (
         <div
           key={i}
-          className={'outline-item' + (i === tocHere ? ' here' : '')}
+          className={'outline-item' + (i === here ? ' here' : '')}
           style={{ paddingLeft: 8 + e.level * 14 }}
           title={t('点击跳转，双击改名，右键编辑')}
           onClick={() => e.page && scrollToPage(e.page)}
           onDoubleClick={() => setTocEdit({ i, text: e.title })}
           onContextMenu={(ev) => tocMenu(ev, i)}
         >
+          {hasKids(toc, i) ? (
+            <button
+              className="toc-fold"
+              aria-expanded={!isFolded(i)}
+              title={isFolded(i) ? t('展开') : t('折叠')}
+              onClick={(ev) => (ev.stopPropagation(), fold((s) => (isFolded(i) ? s.delete(foldKey(e)) : s.add(foldKey(e)))))}
+              onDoubleClick={(ev) => ev.stopPropagation()}
+            >
+              <Icon name={isFolded(i) ? 'chevronRight' : 'chevronDown'} size={12} />
+            </button>
+          ) : parents.length > 0 && <span className="toc-gap" />}
           {tocEdit?.i === i ? (
             <input
               className="toc-input"
@@ -887,6 +934,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
       {!toc.length && <div className="muted small pad">{t('此 PDF 没有目录。可以自己加：翻到那一页点下面的按钮，或选中标题文字后点「设为目录」。')}</div>}
       <div className="toc-foot">
         <button className="small" onClick={() => addTocEntry('', page, true)}><Icon name="plus" size={13} /> {t('在第 {p} 页添加', { p: page })}</button>
+        {byNumber && <button className="small" onClick={() => saveToc(byNumber)} title={t('按 1. / 1.1 /（1）/ ① 这样的编号分出上下级，分级后可以折叠')}>{t('按编号分级')}</button>}
         {paper?.outline && (
           <button
             className="small"
@@ -898,7 +946,8 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
         )}
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="reader" ref={rootRef} style={{ display: active ? 'flex' : 'none' }}>
