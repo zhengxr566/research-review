@@ -1164,17 +1164,15 @@ export default function GridBoard({
               : []),
           ]
         : []),
-      ...(c.kind === 'topic'
-        ? [{
-            label: t('颜色'),
-            submenu: [[undefined, '默认颜色'] as const, ...Object.entries(TOPIC_COLORS).map(([k, [, n]]) => [k, n] as const)].map(([k, n]) => ({
-              label: (c.color === k ? '✓ ' : '　 ') + t(n),
-              swatch: k ? TOPIC_COLORS[k][0] : typeOf('topic').color,
-              // several cards selected together: all their topics take the colour
-              onClick: () => [...(multi.has(c.id) ? multi : [c.id])].forEach((id) => cards.get(id)?.kind === 'topic' && void updateCard(id, { color: k })),
-            })),
-          }]
-        : []),
+      {
+        label: t('颜色'),
+        submenu: [[undefined, '默认颜色'] as const, ...Object.entries(TOPIC_COLORS).map(([k, [, n]]) => [k, n] as const)].map(([k, n]) => ({
+          label: (c.color === k ? '✓ ' : '　 ') + t(n),
+          swatch: k ? TOPIC_COLORS[k][0] : typeOf(c.kind).color,
+          // several cards selected together all take the colour
+          onClick: () => [...(multi.has(c.id) ? multi : [c.id])].forEach((id) => cards.has(id) && void updateCard(id, { color: k })),
+        })),
+      },
       ...(c.kind === 'topic' ? [{ label: c.titleOnly ? t('显示列表和笔记') : t('只显示标题（上下居中）'), onClick: () => updateCard(c.id, { titleOnly: c.titleOnly ? undefined : true }) }] : []),
       ...(isTitleOnly(c) ? [] : [{ label: c.noTitle ? t('显示标题') : t('不显示标题'), onClick: () => updateCard(c.id, { noTitle: c.noTitle ? undefined : true }) }]),
       ...(b.w !== cardW(c.kind) || placed?.find((x) => x.id === b.ref)?.h ? [{ label: t('恢复默认大小'), onClick: async () => (await remember('boardCards', [b.ref]), db.boardCards.update(b.ref, { w: undefined, h: undefined })) }] : []),

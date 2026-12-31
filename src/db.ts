@@ -175,7 +175,7 @@ export interface Card {
   note: string;
   paperId?: string; // source cards: the library paper it stands for
   url?: string; // a web address kept with the card (http/https)
-  color?: string; // topic cards: a chosen colour (a key of TOPIC_COLORS; default: the kind's purple)
+  color?: string; // a chosen colour (a key of TOPIC_COLORS; default: the colour of its kind)
   noTitle?: boolean; // the title is kept but not shown on the board
   titleOnly?: boolean; // topic cards: only the title, centred in the box (the list and note are hidden)
   asText?: boolean; // shown as a free-text note (its note) instead of entries; the entries are kept

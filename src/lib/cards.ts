@@ -9,9 +9,9 @@ import { typeOf } from './cardTypes';
 
 export { kinds, defaultKind } from './cardTypes';
 export const kindLabel = (k: CardKind) => typeOf(k).name;
-/** colours a topic card can take instead of the default purple */
-export const TOPIC_COLORS: Record<string, [string, string]> = { blue: ['#1c74c9', '蓝'], teal: ['#0fa3a8', '青'], green: ['#4f9a35', '绿'], yellow: ['#d9a900', '黄'], orange: ['#e06c1a', '橙'], red: ['#c42f4b', '红'], gray: ['#77756f', '灰'] };
-export const cardColor = (c?: Pick<Card, 'kind' | 'color'>) => (c?.kind === 'topic' && c.color && TOPIC_COLORS[c.color]?.[0]) || typeOf(c?.kind ?? '').color;
+/** colours a card can take instead of the one of its kind */
+export const TOPIC_COLORS: Record<string, [string, string]> = { blue: ['#1c74c9', '蓝'], teal: ['#0fa3a8', '青'], green: ['#4f9a35', '绿'], yellow: ['#d9a900', '黄'], orange: ['#e06c1a', '橙'], red: ['#c42f4b', '红'], purple: ['#7a4fc0', '紫'], gray: ['#77756f', '灰'] };
+export const cardColor = (c?: Pick<Card, 'kind' | 'color'>) => (c?.color && TOPIC_COLORS[c.color]?.[0]) || typeOf(c?.kind ?? '').color;
 export const isList = (k: CardKind) => !!typeOf(k).list;
 
 export const GRID = 20;

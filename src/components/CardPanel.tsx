@@ -147,15 +147,13 @@ export default function CardPanel({
         {types.map((ty) => <button key={ty.id} className={c.kind === ty.id ? 'on' : ''} style={c.kind === ty.id ? { background: cardColor(c), borderColor: cardColor(c), color: '#fff' } : undefined} onClick={() => updateCard(c.id, { kind: ty.id })}>{ty.name}</button>)}
       </div>
       <Field key={'t' + c.id} className="cp-title" value={c.title} placeholder={t('标题')} onSave={(v) => updateCard(c.id, { title: v.trim() })} />
-      {c.kind === 'topic' && (
-        <div className="cp-colors small muted">
-          {t('颜色')}
-          <button className={'gb-fc' + (!c.color ? ' on' : '')} style={{ background: types.find((x) => x.id === 'topic')?.color }} title={t('默认颜色')} onClick={() => updateCard(c.id, { color: undefined })} />
-          {Object.entries(TOPIC_COLORS).map(([k, [hex, n]]) => (
-            <button key={k} className={'gb-fc' + (c.color === k ? ' on' : '')} style={{ background: hex }} title={t(n)} onClick={() => updateCard(c.id, { color: k })} />
-          ))}
-        </div>
-      )}
+      <div className="cp-colors small muted">
+        {t('颜色')}
+        <button className={'gb-fc' + (!c.color ? ' on' : '')} style={{ background: types.find((x) => x.id === c.kind)?.color }} title={t('默认颜色')} onClick={() => updateCard(c.id, { color: undefined })} />
+        {Object.entries(TOPIC_COLORS).map(([k, [hex, n]]) => (
+          <button key={k} className={'gb-fc' + (c.color === k ? ' on' : '')} style={{ background: hex }} title={t(n)} onClick={() => updateCard(c.id, { color: k })} />
+        ))}
+      </div>
       {c.kind === 'topic' && (
         <label className="cp-notitle small muted">
           <input type="checkbox" checked={!!c.titleOnly} onChange={(e) => updateCard(c.id, { titleOnly: e.target.checked ? true : undefined })} /> {t('只显示标题（上下居中），不显示列表和笔记')}
