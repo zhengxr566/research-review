@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { db, type CardKind } from '../db';
 import { boardMarkdown, createCard, freeSpot, kindLabel, placeCard, removeFromBoard } from '../lib/cards';
 import { useCardTypes } from '../lib/cardTypes';
-import { ensureNets, moveNetMenu, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
+import { ensureNets, promptDeleteNet, promptNewNet, promptRenameNet } from '../lib/questions';
+import { themeMenu, useThemes } from '../lib/themes';
 import { createSampleNet } from '../lib/sampleNet';
 import { useMenu, useStore } from '../store';
 import GridBoard from './GridBoard';
@@ -35,7 +36,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
   const placedAll = useLiveQuery(() => db.boardCards.toArray(), []) ?? [];
   const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
   const nets = (useLiveQuery(() => db.questionNets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
-  const netFolders = useLiveQuery(() => db.netFolders.toArray(), []) ?? [];
+  const themes = useThemes();
   const qNet = useStore((s) => s.qNet);
   const netId = nets.some((n) => n.id === qNet) ? qNet : nets[0]?.id ?? qNet;
   const curNet = nets.find((n) => n.id === netId);
@@ -149,7 +150,7 @@ export default function CardView({ focus, nonce, dataset }: { focus?: string; no
     showMenu(e, [
       { label: t('重命名…'), onClick: () => promptRenameNet(curNet.id, curNet.name) },
       { label: t('新建卡片网络…'), onClick: () => promptNewNet(curNet.folderId ?? null) },
-      { label: t('移到文件夹'), submenu: moveNetMenu(curNet.id, curNet.folderId, netFolders) },
+      { label: t('归入研究主题'), submenu: themeMenu('net', curNet.id, curNet.folderId, themes) },
       { label: t('添加示例网络（日语，展示所有功能）'), onClick: async () => useStore.getState().setQNet(await createSampleNet()) },
       { divider: true, label: '' },
       { label: t('删除这个网络…'), danger: true, disabled: nets.length < 2, onClick: () => promptDeleteNet(curNet.id, curNet.name) },

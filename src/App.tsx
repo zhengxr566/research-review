@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { db } from './db';
 import { downloadBlob, exportBackup, importBackup } from './lib/actions';
 import { flush, isDesktop, isWeb, libraryFolder, onSaveError, syncNow, unsyncedCount } from './lib/storage';
@@ -78,17 +78,35 @@ function DialogInner({ req, close }: { req: DialogReq; close: () => void }) {
   );
 }
 
-function MenuList({ items, x, y }: { items: MenuItem[]; x: number; y: number }) {
+/** `beside`: a submenu stands next to this menu, never over it: on the right, or on the left where the right has no room */
+function MenuList({ items, x, y, beside }: { items: MenuItem[]; x: number; y: number; beside?: { left: number; right: number } }) {
   const hide = useMenu((s) => s.hide);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
-  const [sub, setSub] = useState<number | null>(null);
-  useEffect(() => {
+  const [sub, setSub] = useState<{ i: number; y: number; left: number; right: number } | null>(null);
+  const wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  const open = (i: number, now = false) => {
+    clearTimeout(wait.current);
+    const go = () => {
+      const it = ref.current?.children[i], m = ref.current?.getBoundingClientRect();
+      setSub((s) => (s?.i === i ? s : it && m && items[i].submenu ? { i, y: it.getBoundingClientRect().top - 6, left: m.left, right: m.right } : null));
+    };
+    // the way to an open submenu may lead across other entries: it does not close at once
+    if (now || !sub || sub.i === i) go();
+    else wait.current = window.setTimeout(go, 220);
+  };
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    setPos({ x: Math.min(x, window.innerWidth - r.width - 6), y: Math.min(y, window.innerHeight - r.height - 6) });
-  }, [x, y]);
+    let left = Math.min(x, window.innerWidth - r.width - 6);
+    if (beside) {
+      const roomR = window.innerWidth - beside.right - 6, roomL = beside.left - 6;
+      left = roomR >= r.width - 3 || roomR >= roomL ? Math.min(beside.right - 3, window.innerWidth - r.width - 6) : beside.left - r.width + 3;
+    }
+    setPos({ x: Math.max(6, left), y: Math.max(6, Math.min(y, window.innerHeight - r.height - 6)) });
+  }, [x, y, beside?.left, beside?.right]);
   return (
     <div className="ctx-menu" ref={ref} style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => e.stopPropagation()}>
       {items.map((it, i) =>
@@ -98,9 +116,9 @@ function MenuList({ items, x, y }: { items: MenuItem[]; x: number; y: number }) 
           <div
             key={i}
             className={'ctx-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' disabled' : '')}
-            onMouseEnter={() => setSub(it.submenu ? i : null)}
+            onMouseEnter={() => open(i)}
             onClick={() => {
-              if (it.submenu) return setSub(i); // a finger has no hover
+              if (it.submenu) return open(i, true); // a finger has no hover
               if (it.disabled) return;
               hide();
               it.onClick?.();
@@ -108,9 +126,9 @@ function MenuList({ items, x, y }: { items: MenuItem[]; x: number; y: number }) 
           >
             <span>{it.swatch && <i className="ctx-dot" style={{ background: it.swatch }} />}{it.label}</span>
             {it.submenu && <span className="arrow"><Icon name="chevronRight" size={13} /></span>}
-            {it.submenu && sub === i && (
+            {it.submenu && sub?.i === i && (
               <div className="ctx-sub">
-                <MenuList items={it.submenu} x={pos.x + 190} y={pos.y + ((ref.current?.children[i] as HTMLElement | undefined)?.offsetTop ?? i * 30)} />
+                <MenuList items={it.submenu} x={sub.right} y={sub.y} beside={sub} />
               </div>
             )}
           </div>

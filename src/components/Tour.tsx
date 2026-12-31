@@ -25,7 +25,7 @@ const STEPS = (): Step[] => [
   { title: t('添加文献'), body: t('点这里添加 PDF，也可以直接把 PDF 拖进窗口。标题、作者、年份会自动读取；有 DOI 时可以从 CrossRef 补全。没有 PDF 的文献可以「手动录入」。'), target: 'add-pdf', view: library },
   { title: t('阅读和摘录'), body: t('双击文献打开 PDF。选中文字可以高亮、批注、加入主题库，或「加入卡片」放进卡片网络。扫描版 PDF 先点「识别文字」。'), target: 'library', view: library },
   { title: t('推荐文献'), body: t('选一个文献集（或全部文献），点「获取推荐」，会从 OpenAlex 找出最相关和最新的论文。看中的点「加入文献库」，不需要的点「不感兴趣」。在文献集上右键也可以「推荐相关论文」。'), target: 'recommend', view: { kind: 'recommend', scope: 'all' } },
-  { title: t('卡片网络'), body: t('左栏「卡片」下面是你的卡片网络（白板）。「サンプル」是示例网络，用到了所有要素，可以随意修改或删除。'), target: 'nets', view: { kind: 'questions' } },
+  { title: t('卡片网络'), body: t('左栏「研究主题」里放卡片网络（白板）、整理表和主题库，同一个主题的可以放在一起。「サンプル」是示例网络，用到了所有要素，可以随意修改或删除。'), target: 'nets', view: { kind: 'questions' } },
   { title: t('新建卡片和连线'), body: t('四种卡片：主题、知识、注释、引文。点按钮再点白板放下，或者双击空白处。拖卡片边上的圆点连线；双击编辑，标题后按 Enter 接着写条目。'), target: 'board-tools', view: { kind: 'questions' } },
   { title: t('操作说明'), body: t('忘了怎么操作时，点白板右下角的「?」。'), target: 'board-help', view: { kind: 'questions' } },
   { title: t('保存和同步'), body: t('数据自动保存在本机。在这里设置 GitHub 同步后，几台设备可以共用同一份数据；按 Ctrl+S 立即同步。新手指引也可以从这个菜单重新打开。'), target: 'sync' },

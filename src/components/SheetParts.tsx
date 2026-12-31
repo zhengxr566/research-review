@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { db, type Sheet } from '../db';
 import { copySheet, promptDeleteSheet, promptNewSheet, promptRenameSheet, swapSheets } from '../lib/sheets';
+import { themeMenu, themeOf, useThemes } from '../lib/themes';
 import { useMenu, useStore } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
@@ -36,9 +37,11 @@ export function ColorPick({ kind, value, disabled, onPick }: { kind: 'bg' | 'fg'
   );
 }
 
-/** all review tables along the bottom, to change between them */
+/** the review tables of the same research theme along the bottom, to change between them */
 export function SheetTabs({ id }: { id: string }) {
-  const list = (useLiveQuery(() => db.sheets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
+  const all = (useLiveQuery(() => db.sheets.toArray(), []) ?? []).sort((a, b) => a.order - b.order);
+  const themes = useThemes(), own = all.find((x) => x.id === id)?.folderId, theme = themeOf(themes, own);
+  const list = all.filter((x) => themeOf(themes, x.folderId) === theme);
   const showMenu = useMenu((s) => s.show);
   const setView = useStore((s) => s.setView);
   const open = (x: string) => setView({ kind: 'sheet', id: x });
@@ -47,6 +50,7 @@ export function SheetTabs({ id }: { id: string }) {
   const menu = (e: React.MouseEvent, s: Sheet, i: number) =>
     showMenu(e, [
       { label: t('重命名'), onClick: () => promptRenameSheet(s) },
+      { label: t('归入研究主题'), submenu: themeMenu('sheet', s.id, s.folderId, themes) },
       { label: t('复制这张表'), onClick: async () => open(await copySheet(s)) },
       { label: t('左移'), disabled: i === 0, onClick: () => swapSheets(list, i, i - 1) },
       { label: t('右移'), disabled: i === list.length - 1, onClick: () => swapSheets(list, i, i + 1) },
@@ -55,7 +59,7 @@ export function SheetTabs({ id }: { id: string }) {
     ]);
   return (
     <div className="sheet-tabs">
-      <button className="mini" title={t('新建整理表')} aria-label={t('新建整理表')} onClick={async () => { const n = await promptNewSheet(); if (n) open(n); }}><Icon name="plus" size={15} /></button>
+      <button className="mini" title={t('新建整理表')} aria-label={t('新建整理表')} onClick={async () => { const n = await promptNewSheet(theme?.id ?? null); if (n) open(n); }}><Icon name="plus" size={15} /></button>
       <div className="sheet-tablist" ref={box}>
         {list.map((s, i) => (
           <button key={s.id} className={s.id === id ? 'on' : ''} title={t('双击重命名')} onClick={() => s.id !== id && open(s.id)} onDoubleClick={() => promptRenameSheet(s)} onContextMenu={(e) => menu(e, s, i)}>

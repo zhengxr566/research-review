@@ -172,27 +172,6 @@ export async function deleteAnnotation(id: string) {
 }
 
 // ---------------- topic folders & topics ----------------
-export async function createTopicFolder(name: string, parentId: string | null = null) {
-  const id = nanoid();
-  await db.topicFolders.add({ id, name, parentId, order: Date.now() });
-  return id;
-}
-export async function deleteTopicFolder(id: string) {
-  const all = await db.topicFolders.toArray();
-  const toDelete = new Set([id]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const f of all) if (f.parentId && toDelete.has(f.parentId) && !toDelete.has(f.id)) (toDelete.add(f.id), (changed = true));
-  }
-  const parent = all.find((f) => f.id === id)?.parentId ?? null;
-  await db.transaction('rw', db.topicFolders, db.topics, async () => {
-    await db.topicFolders.bulkDelete([...toDelete]);
-    // topics inside deleted folders move up to the parent instead of being lost
-    await db.topics.where('folderId').anyOf([...toDelete]).modify({ folderId: parent });
-  });
-}
-
 export async function createTopic(name: string, folderId: string | null = null) {
   const id = nanoid();
   const categories: Category[] = [];

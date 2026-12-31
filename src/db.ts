@@ -282,6 +282,7 @@ export interface Sheet {
   id: string;
   name: string;
   cols: SheetCol[];
+  folderId?: string | null; // the research theme it is filed in (lib/themes.ts)
   freeze?: number; // so many columns from the left stay in view when scrolling sideways
   order: number;
   createdAt: number;

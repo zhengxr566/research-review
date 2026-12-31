@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useRef, useState } from 'react';
 import { db, type Category, type Paper, type TopicItem } from '../db';
+import { allFolders } from '../lib/themes';
 import { addCategory, deleteTopicItem, moveTopicItem, PALETTE, updateTopic, updateTopicItem } from '../lib/actions';
 import { inTextCitation } from '../lib/citation';
 import { askText, confirmDialog, useMenu, useStore } from '../store';
@@ -123,7 +124,7 @@ export default function TopicView({ topicId }: { topicId: string }) {
   const topic = useLiveQuery(() => db.topics.get(topicId), [topicId]);
   const items = useLiveQuery(() => db.topicItems.where('topicId').equals(topicId).toArray(), [topicId]) ?? [];
   const papers = useLiveQuery(() => db.papers.toArray(), []) ?? [];
-  const folders = useLiveQuery(() => db.topicFolders.toArray(), []) ?? [];
+  const folders = useLiveQuery(allFolders, []) ?? [];
   const showMenu = useMenu((s) => s.show);
   const [labelFilter, setLabelFilter] = useState<string | null>(null);
   const [paperFilter, setPaperFilter] = useState<string>('');

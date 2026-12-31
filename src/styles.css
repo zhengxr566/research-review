@@ -1477,7 +1477,7 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
 .sheet-tools .sh-colors button.none { grid-column: 1 / -1; width: auto; border-radius: 5px; font-size: 12px; }
 .sheet-bar { display: flex; align-items: stretch; border-top: 1px solid var(--border); font-size: 12.5px; }
 .sb-at { flex: none; width: 128px; box-sizing: border-box; padding: 6px 10px; border-right: 1px solid var(--border); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-text { flex: 1; min-width: 0; box-sizing: border-box; height: 50px; padding: 6px 10px; line-height: 19px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.sb-text { flex: 1; min-width: 0; box-sizing: border-box; height: 31px; min-height: 31px; max-height: 40vh; resize: vertical; padding: 6px 10px; line-height: 19px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .sb-text.own { cursor: text; }
 .sheet th.lit, .sheet td.sh-n.lit { background: #dbe5ec; color: var(--accent); }
 .sheet th.lit.all, .sheet td.sh-n.lit.all { background: var(--accent); color: #fff; }
@@ -1516,3 +1516,9 @@ img.brand-mark { width: 24px; height: 24px; border-radius: 6px; background: none
   .topbar .tabs { order: 9; flex: 1 0 100%; }
   .topbar .tab { max-width: 180px; }
 }
+/* research themes in the sidebar */
+.nav-item.theme .lbl { font-weight: 550; color: var(--text); }
+.nav-item .theme-add { display: none; margin: 0 -6px 0 -4px; }
+.nav-item.theme:hover .theme-add { display: inline-flex; }
+.nav-item.theme:hover .cnt { display: none; }
+@media (pointer: coarse) { .nav-item .theme-add { display: inline-flex; } }

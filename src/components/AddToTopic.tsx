@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db } from '../db';
+import { allFolders } from '../lib/themes';
 import { addCategory, createTopic } from '../lib/actions';
 import { TagEditor } from './PaperDetails';
 import Icon from './Icon';
@@ -16,7 +17,7 @@ export interface AddToTopicResult {
 /** Panel shown from the reader's selection toolbar: pick topic, category, labels */
 export default function AddToTopic({ text, onDone, onCancel }: { text: string; onDone: (r: AddToTopicResult) => void; onCancel: () => void }) {
   const topics = useLiveQuery(() => db.topics.toArray(), []) ?? [];
-  const folders = useLiveQuery(() => db.topicFolders.toArray(), []) ?? [];
+  const folders = useLiveQuery(allFolders, []) ?? [];
   const [topicId, setTopicId] = useState<string>(() => localStorage.getItem('rr.lastTopic') ?? '');
   const [categoryId, setCategoryId] = useState<string>('');
   const [labels, setLabels] = useState<string[]>([]);

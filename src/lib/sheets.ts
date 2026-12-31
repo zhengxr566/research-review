@@ -32,15 +32,15 @@ export const cellText = (c: SheetCol, r: SheetRow, p?: Paper): string => {
   }
 };
 
-export async function createSheet(name: string) {
+export async function createSheet(name: string, folderId: string | null = null) {
   const id = nanoid();
   const cols = [autoCol('authors'), autoCol('year'), autoCol('title'), ...['研究目的', '研究方法', '研究对象', '主要结论', '不足与启发'].map((n) => newCol(t(n)))];
-  await db.sheets.add({ id, name: name.trim(), cols, order: Date.now(), createdAt: Date.now() });
+  await db.sheets.add({ id, name: name.trim(), cols, folderId, order: Date.now(), createdAt: Date.now() });
   return id;
 }
-export async function promptNewSheet() {
+export async function promptNewSheet(folderId: string | null = null) {
   const n = await askText(t('新建整理表'), '', t('例如：先行研究整理'));
-  return n ? createSheet(n) : null;
+  return n ? createSheet(n, folderId) : null;
 }
 export async function promptRenameSheet(s: Sheet) {
   const n = await askText(t('重命名'), s.name);

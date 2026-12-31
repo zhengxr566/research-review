@@ -1,6 +1,6 @@
 /** Research-question network: questions (with sub-questions) and the papers attached to them. */
 import { nanoid } from 'nanoid';
-import { db, type NetFolder, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
+import { db, type QuestionLink, type QuestionRole, type ResearchQuestion } from '../db';
 import { t } from '../i18n';
 import { MAPS, type MapKind } from './mapList';
 import { askForm, askText, confirmDialog, useStore } from '../store';
@@ -44,41 +44,6 @@ export async function createNet(name: string, folderId: string | null = null, ma
   const id = nanoid();
   await db.questionNets.add({ id, name: name.trim(), order: Date.now(), createdAt: Date.now(), folderId, ...(map ? { map } : {}) });
   return id;
-}
-
-// ---- folders for card networks ----
-export async function createNetFolder(name: string, parentId: string | null = null) {
-  const id = nanoid();
-  await db.netFolders.add({ id, name: name.trim(), parentId, order: Date.now() });
-  return id;
-}
-/** delete a folder and its sub-folders; the networks in them move up a level, nothing is lost */
-export async function deleteNetFolder(id: string) {
-  const all = await db.netFolders.toArray();
-  const parent = all.find((f) => f.id === id)?.parentId ?? null;
-  const gone = new Set([id]);
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const f of all) if (f.parentId && gone.has(f.parentId) && !gone.has(f.id)) (gone.add(f.id), (changed = true));
-  }
-  await db.transaction('rw', db.netFolders, db.questionNets, async () => {
-    await db.netFolders.bulkDelete([...gone]);
-    await db.questionNets.filter((n) => !!n.folderId && gone.has(n.folderId)).modify({ folderId: parent });
-  });
-}
-/** a folder's name with its parents, e.g. 「博士論文 / 第 3 章」 */
-export function netFolderPath(folders: NetFolder[], id: string | null | undefined): string {
-  const f = folders.find((x) => x.id === id);
-  return f ? (f.parentId ? netFolderPath(folders, f.parentId) + ' / ' : '') + f.name : '';
-}
-/** menu entries to file a network into a folder */
-export function moveNetMenu(netId: string, current: string | null | undefined, folders: NetFolder[]) {
-  return [
-    { label: (current ? '　 ' : '✓ ') + t('（顶层）'), onClick: () => void db.questionNets.update(netId, { folderId: null }) },
-    ...[...folders]
-      .sort((a, b) => netFolderPath(folders, a.id).localeCompare(netFolderPath(folders, b.id)))
-      .map((f) => ({ label: (current === f.id ? '✓ ' : '　 ') + netFolderPath(folders, f.id), onClick: () => void db.questionNets.update(netId, { folderId: f.id }) })),
-  ];
 }
 
 /** delete a network (a whiteboard); its cards stay in the card dataset */
