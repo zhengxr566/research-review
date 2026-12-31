@@ -4,7 +4,7 @@ import { db, type Annotation, type Paper, type Topic, type TopicItem, type Topic
 import { extractInfo } from './pdf';
 import { allPdfIds, deletePdfs, readPdf, savePdf } from './storage';
 import { resolveMetadata } from './crossref';
-import { isAutoKey, makeCiteKey, parseBibTeX, renameCite } from './citation';
+import { isAutoKey, lastName, makeCiteKey, parseBibTeX, renameCite } from './citation';
 import { PALETTE } from './marks';
 import { t } from '../i18n';
 
@@ -446,12 +446,19 @@ export function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** a readable file name for a paper's PDF: 「Yamada 2020 - Title.pdf」 */
+/** a readable file name for a paper's PDF: 「高野, 佐々木 - 2007 - 景観の分析手法.pdf」; three authors or more: 「Smith et al. - …」 */
 export function pdfFileName(p: Paper) {
-  const who = p.authors[0]?.split(',')[0].trim();
-  const head = [who, p.year].filter(Boolean).join(' ');
-  const title = (p.title || p.fileName?.replace(/\.pdf$/i, '') || 'paper').slice(0, 80);
-  return ((head ? head + ' - ' : '') + title).replace(/[\\/:*?"<>|\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
+  // 「高野 太郎」 has the family name first, unlike "Taro Takano"
+  const family = (n: string) => (!n.includes(',') && /^[\u3005\u3040-\u30ff\u3400-\u9fff]/.test(n.trim()) ? n.trim().split(/\s+/)[0] : lastName(n));
+  const names = p.authors.map(family).filter(Boolean);
+  const who = names.length > 2 ? names[0] + ' et al.' : names.join(', ');
+  const clean = (v: string) => v.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const head = [who, p.year].filter(Boolean).map((v) => clean(String(v)) + ' - ').join('');
+  // file systems allow 255 bytes; a Japanese character takes three
+  const size = (v: string) => new TextEncoder().encode(v).length;
+  const title = [...clean(p.title || p.fileName?.replace(/\.pdf$/i, '') || 'paper')];
+  while (title.length > 1 && size(head + title.join('')) > 240) title.pop();
+  return head + title.join('').trim() + '.pdf';
 }
 
 /** save papers' PDFs to the computer (the Downloads folder, or where the browser asks); returns how many */
