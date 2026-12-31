@@ -30,6 +30,26 @@ const lit = () => {
   return false;
 };
 
+/** the formatting where the caret is */
+export const marksHere = (): Partial<Record<Mark, boolean>> => {
+  const q = (c: string) => document.queryCommandState(c);
+  return { b: q('bold'), i: q('italic'), u: q('underline'), s: q('strikeThrough'), mark: lit() };
+};
+/** format what is selected in the focused editor (or what is typed next) */
+export const applyMark = (m: Mark) => {
+  document.execCommand('styleWithCSS', false, 'false');
+  if (m === 'mark') document.execCommand('hiliteColor', false, lit() ? 'transparent' : HILITE);
+  else document.execCommand(CMD[m]);
+};
+/** the buttons; pressing one leaves the caret where it is */
+export const MarkBar = ({ on, className, disabled, onPick }: { on: Partial<Record<Mark, boolean>>; className?: string; disabled?: boolean; onPick: (m: Mark) => void }) => (
+  <div className={'rich-bar ' + (className ?? '')} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+    {TOOLS.map(([m, s, n]) => (
+      <button key={m} type="button" tabIndex={-1} disabled={disabled} className={'rb-' + m + (on[m] ? ' on' : '')} title={t(n)} aria-label={t(n)} aria-pressed={!!on[m]} onClick={() => onPick(m)}><span>{s}</span></button>
+    ))}
+  </div>
+);
+
 /** a note being written: select words and press a button (or Ctrl+B / U / I). Saved when leaving it, like a plain field. */
 export function RichEdit({ value, placeholder, className, autoFocus, floating, onDone }: {
   value: string;
@@ -67,8 +87,7 @@ export function RichEdit({ value, placeholder, className, autoFocus, floating, o
     }
     const look = () => {
       if (document.activeElement !== el) return setOn((o) => (Object.values(o).some(Boolean) ? {} : o));
-      const q = (c: string) => document.queryCommandState(c);
-      setOn({ b: q('bold'), i: q('italic'), u: q('underline'), s: q('strikeThrough'), mark: lit() });
+      setOn(marksHere());
     };
     document.addEventListener('selectionchange', look);
     return () => document.removeEventListener('selectionchange', look);
@@ -76,9 +95,7 @@ export function RichEdit({ value, placeholder, className, autoFocus, floating, o
   const apply = (m: Mark) => {
     const el = ref.current!;
     if (document.activeElement !== el) el.focus({ preventScroll: true });
-    document.execCommand('styleWithCSS', false, 'false');
-    if (m === 'mark') document.execCommand('hiliteColor', false, lit() ? 'transparent' : HILITE);
-    else document.execCommand(CMD[m]);
+    applyMark(m);
     setOn((o) => ({ ...o, [m]: m === 'mark' ? lit() : document.queryCommandState(CMD[m]) }));
   };
   const finish = (keep: boolean) => {
@@ -92,11 +109,7 @@ export function RichEdit({ value, placeholder, className, autoFocus, floating, o
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
     <div className={'rich' + (floating ? ' floating' : '')} onPointerDown={stop} onDoubleClick={stop} onContextMenu={stop}>
-      <div className={'rich-bar' + (below ? ' below' : '')} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
-        {TOOLS.map(([m, s, n]) => (
-          <button key={m} type="button" tabIndex={-1} className={'rb-' + m + (on[m] ? ' on' : '')} title={t(n)} aria-label={t(n)} aria-pressed={!!on[m]} onClick={() => apply(m)}><span>{s}</span></button>
-        ))}
-      </div>
+      <MarkBar on={on} className={below ? 'below' : ''} onPick={apply} />
       <div
         ref={ref}
         className={'rich-edit ' + (className ?? '') + (empty ? ' empty' : '')}

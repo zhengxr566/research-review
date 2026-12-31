@@ -7,9 +7,13 @@ import { addToSheet, AUTO, autoCol, cellText, colName, newCol, parseCells, promp
 import { makeXlsx } from '../lib/xlsx';
 import { primeKeyboard } from '../lib/keyboard';
 import { askText, confirmDialog, useMenu, useStore, type MenuItem } from '../store';
+import { parseRich, plainText, readRich, richHtml, writeRich, type Mark } from '../lib/rich';
+import { applyMark, MarkBar, marksHere, RichText } from './Rich';
 import Icon from './Icon';
 import { t } from '../i18n';
 
+const CELLS = 'application/x-rr-cells'; // copied cells with their formatting
+const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 type At = { r: number; c: number; row?: string };
 
 /** a review table: papers down the side, one column per question; worked like a spreadsheet */
@@ -40,9 +44,12 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
   const [adding, setAdding] = useState(false);
   const [anchor, setAnchor] = useState<At | null>(null); // the active cell
   const [end, setEnd] = useState<At | null>(null); // the other corner of the selection
-  const [draft, setDraft] = useState<string | null>(null); // text of the active cell while it is being written
+  const [writing, setWriting] = useState(false); // the active cell is being written in
+  const [caret, setCaret] = useState<Partial<Record<Mark, boolean>>>({}); // formatting at the caret meanwhile
   const [colDrag, setColDrag] = useState<{ id: string; w: number } | null>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const [colMove, setColMove] = useState<{ id: string; to: number } | null>(null); // a column being dragged, and before which one it would land
+  const moved = useRef(false);
+  const input = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0); // width of the scrolling area
   const hasRows = all.length > 0;
@@ -65,12 +72,14 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
   const fix = (i: number) => (i < fixed.length ? { cls: ' fix' + (i === fixed.length - 1 ? ' fixlast' : ''), style: { left: fixed[i] } } : { cls: '', style: undefined });
   const undo = useRef<{ row: string; col: string; v: string }[][]>([]);
 
-  const text = (r: SheetRow, c: SheetCol) => cellText(c, r, paperMap.get(r.paperId));
+  /** a cell as kept: the user's own columns may hold formatting (lib/rich.ts) */
+  const raw = (r: SheetRow, c: SheetCol) => cellText(c, r, paperMap.get(r.paperId));
+  const text = (r: SheetRow, c: SheetCol) => (c.auto ? raw(r, c) : plainText(raw(r, c)));
   const sorted = useMemo(() => [...all].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1)), [all]);
   const active = cols.filter((c) => filters[c.id]);
   // rows written in stay until the filter is set again, whatever it says about their new text (as in Excel)
   const held = useRef(new Set<string>());
-  /** the cell the draft belongs to: rows may move meanwhile (another device) */
+  /** the cell being written in: rows may move meanwhile (another device) */
   const target = useRef<{ row: string; col: string } | null>(null);
   const q = query.trim().toLowerCase();
   const rows = sorted.filter((r) => held.current.has(r.id) || (active.every((c) => filters[c.id].includes(text(r, c))) && (!q || cols.some((c) => text(r, c).toLowerCase().includes(q)))));
@@ -103,33 +112,42 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
     if (keep && was.length) (undo.current.push(was), undo.current.length > 100 && undo.current.shift());
   };
   const commit = () => {
-    if (draft === null) return;
-    if (target.current) void write([{ ...target.current, v: draft.replace(/\s+$/, '') }]);
-    setDraft(null);
+    const at = target.current, el = input.current;
+    target.current = null; // saved once, however it is left
+    if (at && el) (void write([{ ...at, v: readRich(el) }]), (el.innerHTML = ''));
+    setWriting(false);
   };
+  const giveUp = () => ((target.current = null), input.current && (input.current.innerHTML = ''), setWriting(false));
   const go = (r: number, c: number, extend = false) => {
     const at = { r: Math.max(0, Math.min(rows.length - 1, r)), c: Math.max(0, Math.min(cols.length - 1, c)) };
     if (extend) return setEnd(at);
     setAnchor({ ...at, row: rows[at.r]?.id }), setEnd(null);
   };
   const edit = () => {
-    if (!sel) return;
+    const el = input.current;
+    if (!sel || !el || target.current) return;
     const c = cols[sel.c], r = rows[sel.r];
     if (c.auto) return say(t('这一列来自文献信息，请在文献详情里修改'));
     target.current = { row: r.id, col: c.id };
-    setDraft(r.cells[c.id] ?? '');
+    el.innerHTML = richHtml(r.cells[c.id] ?? '');
+    el.focus({ preventScroll: true });
+    getSelection()?.selectAllChildren(el), getSelection()?.collapseToEnd();
+    setWriting(true);
   };
   // the active cell holds a text field, unseen until something is typed: input methods (Chinese, Japanese) then work from the first key
   useLayoutEffect(() => {
     const el = input.current;
     if (!el || !sel) return;
     if (document.activeElement !== el && !filterAt && !adding) el.focus({ preventScroll: true });
-    if (draft !== null) (el.style.height = 'auto'), (el.style.height = Math.max(el.parentElement!.offsetHeight, el.scrollHeight + 2) + 'px');
-    else el.style.height = '';
   });
   useEffect(() => {
-    if (draft !== null) { const n = input.current?.value.length ?? 0; input.current?.setSelectionRange(n, n); }
-  }, [draft === null]); // eslint-disable-line react-hooks/exhaustive-deps
+    const look = () => target.current && document.activeElement === input.current && setCaret(marksHere());
+    document.addEventListener('selectionchange', look);
+    return () => document.removeEventListener('selectionchange', look);
+  }, []);
+  useEffect(() => {
+    if (writing && !sel) giveUp(); // its row is gone (another device)
+  });
   useEffect(() => {
     // keep the active cell in view, clear of the heading, the row numbers and the fixed columns
     const td = input.current?.parentElement, box = tableRef.current;
@@ -142,6 +160,17 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
     if (a.left < edge) box.scrollLeft -= (edge - a.left) / k;
     else if (a.right > b.right) box.scrollLeft += Math.min(a.right - b.right + 8, a.left - edge) / k;
   }, [sel?.r, sel?.c]);
+
+  // ---- formatting: the words selected while writing, else whole cells ----
+  const has = (v: string, m: Mark) => parseRich(v).every((x) => x[m] || !x.text.trim());
+  const own = () => range((r, c) => (!c.auto && text(r, c).trim() ? { row: r.id, col: c.id, v: raw(r, c) } : null));
+  const format = (m: Mark) => {
+    if (target.current) return applyMark(m), setCaret(marksHere());
+    const cells = own();
+    if (!cells.length) return;
+    const off = cells.every((x) => has(x.v, m)); // all have it already: take it away
+    void write(cells.map((x) => ({ ...x, v: writeRich(parseRich(x.v).map((y) => ({ ...y, [m]: !off }))) })));
+  };
 
   const clear = () => box && void write(range((r, c) => (c.auto ? null : { row: r.id, col: c.id, v: '' })));
   const range = <T,>(f: (r: SheetRow, c: SheetCol) => T | null): T[] => (box ? rows.slice(box.r1, box.r2 + 1).flatMap((r) => cols.slice(box.c1, box.c2 + 1).map((c) => f(r, c)).filter((x) => x !== null) as T[]) : []);
@@ -156,12 +185,12 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
     if (!sel || e.nativeEvent.isComposing || e.keyCode === 229) return;
     const mod = e.ctrlKey || e.metaKey;
     const done = (r: number, c: number) => (e.preventDefault(), commit(), go(r, c));
-    if (draft !== null) {
-      if (e.key === 'Escape') (e.preventDefault(), setDraft(null));
+    if (mod && !e.altKey && !e.shiftKey && ['b', 'i', 'u'].includes(e.key.toLowerCase())) return e.preventDefault(), format(e.key.toLowerCase() as Mark);
+    if (target.current) {
+      if (e.key === 'Escape') (e.preventDefault(), giveUp());
       else if (e.key === 'Enter' && (e.altKey || e.shiftKey)) {
-        if (!e.altKey) return; // Shift+Enter: the field makes the new line itself
         e.preventDefault();
-        document.execCommand('insertText', false, '\n');
+        document.execCommand('insertLineBreak');
       } else if (e.key === 'Enter') done(sel.r + 1, sel.c);
       else if (e.key === 'Tab') done(sel.r, sel.c + (e.shiftKey ? -1 : 1));
       return;
@@ -178,15 +207,22 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
     else if (e.key === 'Escape') (e.preventDefault(), setEnd(null));
   };
   const onCopy = (e: React.ClipboardEvent, cut = false) => {
-    if (draft !== null || !box) return;
+    if (target.current || !box) return;
     e.preventDefault();
-    e.clipboardData.setData('text/plain', writeCells(rows.slice(box.r1, box.r2 + 1).map((r) => cols.slice(box.c1, box.c2 + 1).map((c) => text(r, c)))));
+    const part = <T,>(f: (r: SheetRow, c: SheetCol) => T) => rows.slice(box.r1, box.r2 + 1).map((r) => cols.slice(box.c1, box.c2 + 1).map((c) => f(r, c)));
+    e.clipboardData.setData('text/plain', writeCells(part(text)));
+    e.clipboardData.setData(CELLS, JSON.stringify(part((r, c) => (c.auto ? writeRich([{ text: text(r, c) }]) : raw(r, c)))));
+    // for Excel and Word: the same with its formatting (line breaks stay inside the cell)
+    const html = part((r, c) => (c.auto ? escHtml(text(r, c)) : richHtml(raw(r, c))).replace(/<br>|\n/g, '<br style="mso-data-placement:same-cell">'));
+    e.clipboardData.setData('text/html', '<table>' + html.map((x) => '<tr>' + x.map((v) => '<td>' + v + '</td>').join('') + '</tr>').join('') + '</table>');
     if (cut) clear();
   };
   const onPaste = (e: React.ClipboardEvent) => {
-    if (draft !== null || !box) return;
     e.preventDefault();
-    const got = parseCells(e.clipboardData.getData('text/plain'));
+    if (target.current) return void document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')); // words only
+    if (!box) return;
+    const kept = e.clipboardData.getData(CELLS);
+    const got: string[][] = kept ? JSON.parse(kept) : parseCells(e.clipboardData.getData('text/plain')).map((x) => x.map((v) => writeRich([{ text: v }])));
     const out: { row: string; col: string; v: string }[] = [];
     let skipped = 0;
     if (got.length === 1 && got[0].length === 1) out.push(...range((r, c) => (c.auto ? (skipped++, null) : { row: r.id, col: c.id, v: got[0][0] }))); // one value fills the whole selection
@@ -258,6 +294,61 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
           },
     ]);
   };
+  /** drag a column by its name to another place (with a finger: hold it first, so that swiping still scrolls) */
+  const moveDown = (e: React.PointerEvent, c: SheetCol) => {
+    if (e.button !== 0) return;
+    moved.current = false;
+    const x0 = e.clientX, y0 = e.clientY, touch = e.pointerType === 'touch', id = e.pointerId;
+    const strip = tableRef.current!, row = (e.currentTarget as HTMLElement).parentElement!;
+    let on = false, held = !touch, to = -1, x = x0;
+    const start = () => ((on = true), (moved.current = true), commit(), document.body.classList.add('col-moving'));
+    const hold = touch ? window.setTimeout(() => ((held = true), start(), place()), 350) : 0;
+    const place = () => {
+      const r = row.getBoundingClientRect();
+      const th = document.elementFromPoint(Math.max(r.left + 1, Math.min(strip.getBoundingClientRect().right - 2, x)), r.top + r.height / 2)?.closest('th');
+      const i = th ? [...row.children].indexOf(th) - 1 : -1;
+      if (th && i >= 0) { const b = th.getBoundingClientRect(); to = x < b.left + b.width / 2 ? i : i + 1; } else if (th) to = 0;
+      else to = cols.length; // right of the last column
+      setColMove({ id: c.id, to });
+    };
+    // near an edge the table scrolls along
+    const roll = window.setInterval(() => {
+      if (!on) return;
+      const b = strip.getBoundingClientRect(), d = x > b.right - 40 ? 14 : x < b.left + (fixedTo * b.width) / (strip.offsetWidth || 1) + 20 && x < x0 ? -14 : 0;
+      if (d) (strip.scrollLeft += d), place();
+    }, 30);
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      x = ev.clientX;
+      if (!on) {
+        if (Math.hypot(x - x0, ev.clientY - y0) < 6) return;
+        if (!held) return end();
+        start();
+      }
+      place();
+    };
+    const still = (ev: TouchEvent) => on && ev.preventDefault();
+    const esc = (ev: KeyboardEvent) => ev.key === 'Escape' && on && (ev.preventDefault(), ev.stopPropagation(), end());
+    const end = () => {
+      clearTimeout(hold), clearInterval(roll);
+      window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up), window.removeEventListener('pointercancel', end);
+      window.removeEventListener('touchmove', still), window.removeEventListener('keydown', esc, true);
+      document.body.classList.remove('col-moving');
+      setColMove(null);
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      const from = cols.findIndex((k) => k.id === c.id), go = on && to >= 0 && to !== from && to !== from + 1;
+      end();
+      if (!go) return;
+      const next = cols.filter((k) => k.id !== c.id);
+      next.splice(to > from ? to - 1 : to, 0, c);
+      setAnchor(null), setEnd(null);
+      void setCols(next);
+    };
+    window.addEventListener('pointermove', move), window.addEventListener('pointerup', up), window.addEventListener('pointercancel', end);
+    window.addEventListener('touchmove', still, { passive: false }), window.addEventListener('keydown', esc, true);
+  };
   const resize = (e: React.PointerEvent, c: SheetCol) => {
     e.preventDefault(), e.stopPropagation();
     const th = (e.target as HTMLElement).closest('th')!;
@@ -301,20 +392,22 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
     // read again, so that the cell just written is in the file
     setTimeout(async () => {
       const now = new Map((await db.sheetRows.where('sheetId').equals(sheet.id).toArray()).map((r) => [r.id, r]));
-      const data = rows.map((r) => now.get(r.id) ?? r).map((r) => cols.map((c) => { const v = text(r, c); return c.auto === 'year' && /^\d{1,4}$/.test(v) ? +v : v; }));
+      const data = rows.map((r) => now.get(r.id) ?? r).map((r) => cols.map((c) => { const v = text(r, c); return c.auto === 'year' && /^\d{1,4}$/.test(v) ? +v : c.auto || raw(r, c) === v ? v : parseRich(raw(r, c)); }));
       downloadBlob(makeXlsx(sheet.name, cols.map((c) => ({ name: colName(c), width: c.w })), data, sheet.freeze), sheet.name.replace(/[\\/:*?"<>|]/g, '_') + '.xlsx');
       say(rows.length < all.length ? t('已导出筛选后的 {n} 行', { n: rows.length }) : t('已导出 {n} 行', { n: rows.length }));
     }, 50);
   };
   const cellDown = (e: React.PointerEvent, r: number, c: number) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('textarea.editing, button')) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest('.cell-edit.editing, button')) return;
     const touch = e.pointerType === 'touch';
     if (!touch) e.preventDefault();
-    if (draft !== null) commit();
+    if (target.current) commit();
     if (e.shiftKey && sel) return setEnd({ r, c });
     go(r, c);
   };
 
+  const marked = own();
+  const all1 = (m: Mark) => marked.length > 0 && marked.every((x) => has(x.v, m));
   return (
     <div className="sheet-view">
       <div className="sheet-head">
@@ -324,6 +417,7 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
         <div className="spacer" />
         <div className="search-box"><Icon name="search" size={14} /><input className="search" value={query} placeholder={t('在表中搜索…')} onChange={(e) => (held.current.clear(), setAnchor(null), setQuery(e.target.value))} /></div>
         {active.length > 0 && <button onClick={() => (held.current.clear(), setFilters({}), setAnchor(null))}><Icon name="x" size={12} /> {t('清除筛选')}</button>}
+        <MarkBar className="sheet-marks" disabled={!sel || (!writing && !marked.length)} on={writing ? caret : { b: all1('b'), i: all1('i'), u: all1('u'), s: all1('s'), mark: all1('mark') }} onPick={format} />
         <button className="primary" onClick={() => setAdding(true)}><Icon name="plus" size={13} /> {t('添加文献')}</button>
         <button onClick={(e) => showMenu(e, [{ label: t('自己写的列…'), onClick: () => addCol() }, { label: t('文献信息列'), submenu: autoMenu() }])}><Icon name="plus" size={13} /> {t('列')}</button>
         <button disabled={!rows.length} onClick={exportXlsx}><Icon name="download" size={13} /> {t('导出 Excel')}</button>
@@ -341,7 +435,7 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
               <tr>
                 <th className="sh-n" />
                 {cols.map((c, i) => (
-                  <th key={c.id} style={fix(i).style} className={(c.auto ? 'auto' : '') + (filters[c.id] ? ' filtered' : '') + fix(i).cls} onClick={(e) => colMenu(e, c, i)} onContextMenu={(e) => colMenu(e, c, i)} title={c.auto ? t('来自文献信息') : undefined}>
+                  <th key={c.id} style={fix(i).style} className={(c.auto ? 'auto' : '') + (filters[c.id] ? ' filtered' : '') + fix(i).cls + (colMove?.id === c.id ? ' moving' : '') + (colMove?.to === i ? ' before' : colMove?.to === i + 1 && i === cols.length - 1 ? ' after' : '')} onPointerDown={(e) => moveDown(e, c)} onClick={(e) => (moved.current ? (moved.current = false) : colMenu(e, c, i))} onContextMenu={(e) => (moved.current ? e.preventDefault() : colMenu(e, c, i))} title={(c.auto ? t('来自文献信息') + ' · ' : '') + t('点击：排序、筛选等；按住拖动：移动列')}>
                     <span>{colName(c)}</span>
                     <i><Icon name={filters[c.id] ? 'check' : 'chevronDown'} size={11} /></i>
                     <b className="sh-size" onPointerDown={(e) => resize(e, c)} onClick={(e) => e.stopPropagation()} title={t('拖动调整列宽')} />
@@ -364,24 +458,32 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
                         className={(c.auto ? 'auto' : '') + (inBox(y, x) ? ' in' : '') + (on ? ' on' : '') + fix(x).cls}
                         style={fix(x).style}
                         onPointerDown={(e) => cellDown(e, y, x)}
-                        onPointerEnter={(e) => e.buttons === 1 && e.pointerType === 'mouse' && sel && draft === null && !colDrag && setEnd({ r: y, c: x })}
+                        onPointerEnter={(e) => e.buttons === 1 && e.pointerType === 'mouse' && sel && !writing && !colDrag && setEnd({ r: y, c: x })}
                         onDoubleClick={() => (c.auto ? paperMap.get(r.paperId)?.hasFile ? openPaper(r.paperId) : edit() : (primeKeyboard(), edit()))}
                         onContextMenu={(e) => rowMenu(e, r, y)}
                       >
-                        <div className="sh-text">{text(r, c)}</div>
+                        <div className="sh-text">{c.auto ? raw(r, c) : <RichText text={raw(r, c)} />}</div>
                         {on && (
-                          <textarea
+                          <div
                             ref={input}
-                            className={draft !== null ? 'editing' : ''}
-                            value={draft ?? ''}
-                            readOnly={!!c.auto}
+                            className={'rich-edit cell-edit' + (writing ? ' editing' : '')}
+                            contentEditable
+                            suppressContentEditableWarning
+                            role="textbox"
+                            aria-multiline="true"
+                            aria-readonly={!!c.auto}
                             spellCheck={false}
                             aria-label={colName(c)}
-                            onChange={(e) => { if (draft === null) target.current = { row: r.id, col: c.id }; setDraft(e.target.value); }}
+                            onInput={(e) => {
+                              if (c.auto) return void (!(e.nativeEvent as InputEvent).isComposing && (e.currentTarget.innerHTML = ''));
+                              if (!target.current) (target.current = { row: r.id, col: c.id }), setCaret({}), setWriting(true);
+                            }}
+                            onCompositionEnd={(e) => c.auto && (e.currentTarget.innerHTML = '')}
                             onKeyDown={onKey}
                             onCopy={(e) => onCopy(e)}
                             onCut={(e) => onCopy(e, true)}
                             onPaste={onPaste}
+                            onDrop={(e) => e.preventDefault()}
                             onBlur={commit}
                           />
                         )}
@@ -395,7 +497,7 @@ function Table({ sheet, all, papers }: { sheet: Sheet; all: SheetRow[]; papers: 
           {!rows.length && <div className="muted small pad">{t('没有符合条件的文献')}</div>}
         </div>
       )}
-      {all.length > 0 && <div className="sheet-foot muted small">{t('点一格直接打字；Enter 下一行，Tab 下一列，Alt+Enter 换行。可以从 Excel 复制粘贴多格，Ctrl+Z 撤销。双击标题打开 PDF。')}</div>}
+      {all.length > 0 && <div className="sheet-foot muted small">{t('点一格直接打字；Enter 下一行，Tab 下一列，Alt+Enter 换行。可以从 Excel 复制粘贴多格，Ctrl+Z 撤销。选中格子或几个字后按 Ctrl+B 加粗、Ctrl+U 下划线、Ctrl+I 斜体。双击标题打开 PDF。')}</div>}
       {filterAt && <FilterPop key={filterAt.col.id} at={filterAt} values={[...new Set(sorted.map((r) => text(r, filterAt.col)))]} chosen={filters[filterAt.col.id]} onClose={() => setFilterAt(null)} onPick={(v) => (setAnchor(null), held.current.clear(), setFilters(({ [filterAt.col.id]: _, ...rest }) => (v ? { ...rest, [filterAt.col.id]: v } : rest)))} />}
       {adding && <AddPapers sheet={sheet} have={new Set(all.map((r) => r.paperId))} papers={papers} onClose={() => setAdding(false)} />}
     </div>
