@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { loadView, saveView } from '../lib/boardView';
 import Icon from './Icon';
 import { drawBoardImage, safeScale } from '../lib/boardImage';
 import { db, type Card, type CardKind, type CardLink, type Paper, type Side } from '../db';
@@ -222,7 +223,9 @@ export default function GridBoard({
   const showMenu = useMenu((s) => s.show);
   const types = useCardTypes((s) => s.types);
   const setStatus = useStore((s) => s.setStatus);
-  const placed = useLiveQuery(() => db.boardCards.where('netId').equals(netId).toArray(), [netId]);
+  // with the network they belong to: right after a switch the query still hands back the cards of the one before
+  const found = useLiveQuery(async () => ({ netId, list: await db.boardCards.where('netId').equals(netId).toArray() }), [netId]);
+  const placed = found?.netId === netId ? found.list : undefined;
   const wrapRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 60, y: 60, k: 1 });
   const viewRef = useRef(view);
@@ -598,14 +601,37 @@ export default function GridBoard({
     const k = Math.min(1, Math.max(0.2, Math.min(el.clientWidth / (maxX - minX), el.clientHeight / (maxY - minY))));
     setView({ k, x: (el.clientWidth - (maxX - minX) * k) / 2 - minX * k, y: Math.max(10, (el.clientHeight - (maxY - minY) * k) / 2) - minY * k });
   };
+  // a network opens where it was last looked at; the first time, or when nothing would be in sight, all of it is shown
   const fitted = useRef<string | null>(null);
-  useEffect(() => {
-    if (!placed || fitted.current === netId) return;
+  const toShow = useRef(false); // a card was asked for before the board had its cards
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!placed || !el?.clientWidth || fitted.current === netId) return;
+    if (!boxes.size && placed.some((b) => b.ref.startsWith('c:'))) return; // the cards themselves are still loading
     fitted.current = netId;
-    requestAnimationFrame(fit);
-  }, [placed, netId]); // eslint-disable-line react-hooks/exhaustive-deps
-
+    const v = loadView(netId, el.clientWidth, el.clientHeight);
+    const seen = v && (!boxes.size || [...boxes.values()].some((b) => b.x * v.k + v.x < el.clientWidth && (b.x + b.w) * v.k + v.x > 0 && b.y * v.k + v.y < el.clientHeight && (b.y + b.h) * v.k + v.y > 0));
+    if (seen) setView((viewRef.current = v));
+    else if (boxes.size) fit();
+    else setView({ x: 60, y: 60, k: 1 });
+    if (seen && toShow.current) showSelected();
+    toShow.current = false;
+  }, [placed, netId, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keepView = () => {
+    const el = wrapRef.current;
+    if (el && fitted.current === netId) saveView(netId, viewRef.current, el.clientWidth, el.clientHeight);
+  };
+  useEffect(keepView, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a side panel folded or opened: the board has another width, and what is in its middle changes
+  const keepRef = useRef(keepView);
+  keepRef.current = keepView;
   useEffect(() => {
+    const ro = new ResizeObserver(() => keepRef.current());
+    ro.observe(wrapRef.current!);
+    return () => ro.disconnect();
+  }, []);
+
+  const showSelected = () => {
     const b = selected ? boxes.get(selected) : null;
     const el = wrapRef.current;
     if (!b || !el) return;
@@ -615,6 +641,10 @@ export default function GridBoard({
     if (sx > 20 && sy > 20 && sx + b.w * v.k < el.clientWidth - 20 && sy + Math.min(b.h, 300) * v.k < el.clientHeight - 20) return;
     const k = Math.max(v.k, 0.6);
     setView({ k, x: el.clientWidth / 2 - (b.x + b.w / 2) * k, y: el.clientHeight / 3 - b.y * k });
+  };
+  useEffect(() => {
+    if (fitted.current === netId) showSelected();
+    else toShow.current = !!selected;
   }, [focusNonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toWorld = (cx: number, cy: number) => {

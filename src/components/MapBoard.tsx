@@ -4,6 +4,7 @@ import { addFlow, deleteFlow, flowSign, MAP_COLORS, MAP_COLOR_NAMES, placeInRegi
 import { cardColor, kindLabel } from '../lib/cards';
 import { askText, useMenu, type MenuItem } from '../store';
 import { DT_CARD } from './GridBoard';
+import { loadView, saveView } from '../lib/boardView';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -104,8 +105,16 @@ export default function MapBoard({ net, map, cards, links, regionsOf, region, se
   }, []);
   const fitted = useRef(false);
   useLayoutEffect(() => {
-    if (!fitted.current && fitK > 0) (fit(), (fitted.current = true));
+    if (fitted.current || !(fitK > 0) || !map) return;
+    fitted.current = true;
+    // where the map was last looked at, unless no part of it would be in sight
+    const v = loadView(net.id, size.w, size.h);
+    if (v && v.k >= limits.current.min && v.k <= limits.current.max && v.x < size.w && v.y < size.h && v.x + map.width * v.k > 0 && v.y + map.height * v.k > 0) setView(v);
+    else fit();
   }, [fitK]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (fitted.current) saveView(net.id, view, size.w, size.h);
+  }, [view, size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
   /** bring a region into view when it is outside (and close enough to be seen when asked) */
   const reveal = (id: string, near = false) => {
     const r = byId.get(id), v = viewRef.current;
