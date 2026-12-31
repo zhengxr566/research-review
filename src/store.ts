@@ -11,6 +11,11 @@ export type LibraryFilter =
 
 export type MainView = { kind: 'library'; filter: LibraryFilter } | { kind: 'topic'; topicId: string } | { kind: 'recommend'; scope: string } | { kind: 'questions'; focus?: string; nonce?: number; dataset?: boolean } | { kind: 'sheet'; id: string };
 
+/** card networks, review tables and topics have a tab of their own along the top, between the open papers: 'net:…', 'sheet:…', 'topic:…' */
+export const isPage = (tab: string) => /^(net|sheet|topic):/.test(tab);
+/** the tab a view belongs to; null: the first tab (library, recommendations, card dataset) */
+export const pageOf = (v: MainView, qNet: string) => (v.kind === 'sheet' ? 'sheet:' + v.id : v.kind === 'topic' ? 'topic:' + v.topicId : v.kind === 'questions' && !v.dataset ? 'net:' + qNet : null);
+
 export interface JumpTarget {
   paperId: string;
   page: number;
@@ -20,7 +25,8 @@ export interface JumpTarget {
 
 interface State {
   view: MainView;
-  tabs: string[]; // open paper ids
+  home: MainView; // what the first tab shows
+  tabs: string[]; // open papers (their ids) and pages (see isPage), in the order they were opened
   activeTab: 'main' | string;
   selectedPaperIds: string[];
   jump: JumpTarget | null;
@@ -39,8 +45,20 @@ interface State {
   setQNet: (id: string) => void;
 }
 
+const withPage = (tabs: string[], page: string | null) => (page && !tabs.includes(page) ? [...tabs, page] : tabs);
+/** bring a tab to the front */
+const show = (s: State, tab: string): Pick<State, 'view' | 'qNet' | 'activeTab'> => {
+  if (tab === 'main') return { view: s.home, qNet: s.qNet, activeTab: 'main' };
+  if (!isPage(tab)) return { view: s.view, qNet: s.qNet, activeTab: tab };
+  const id = tab.slice(tab.indexOf(':') + 1);
+  if (pageOf(s.view, s.qNet) === tab) return { view: s.view, qNet: s.qNet, activeTab: 'main' };
+  if (tab.startsWith('net:')) return localStorage.setItem('rr.qNet', id), { view: { kind: 'questions' }, qNet: id, activeTab: 'main' };
+  return { view: tab.startsWith('sheet:') ? { kind: 'sheet', id } : { kind: 'topic', topicId: id }, qNet: s.qNet, activeTab: 'main' };
+};
+
 export const useStore = create<State>((set) => ({
   view: { kind: 'library', filter: { kind: 'all' } },
+  home: { kind: 'library', filter: { kind: 'all' } },
   tabs: [],
   activeTab: 'main',
   selectedPaperIds: [],
@@ -51,8 +69,11 @@ export const useStore = create<State>((set) => ({
   boardView: localStorage.getItem('rr.boardView') === '1',
   setBoardView: (boardView) => (localStorage.setItem('rr.boardView', boardView ? '1' : '0'), set({ boardView })),
   setWide: (wide) => set({ wide }),
-  setQNet: (qNet) => (localStorage.setItem('rr.qNet', qNet), set({ qNet })),
-  setView: (view) => set({ view, activeTab: 'main' }),
+  setQNet: (qNet) => (localStorage.setItem('rr.qNet', qNet), set((s) => ({ qNet, tabs: withPage(s.tabs, pageOf(s.view, qNet)) }))),
+  setView: (view) => set((s) => {
+    const page = pageOf(view, s.qNet);
+    return { view, activeTab: 'main', tabs: withPage(s.tabs, page), home: page ? s.home : view };
+  }),
   openPaper: (id, page, annotationId) =>
     set((s) => ({
       tabs: s.tabs.includes(id) ? s.tabs : [...s.tabs, id],
@@ -63,10 +84,14 @@ export const useStore = create<State>((set) => ({
     set((s) => {
       const idx = s.tabs.indexOf(id);
       const tabs = s.tabs.filter((t) => t !== id);
-      const activeTab = s.activeTab === id ? tabs[Math.max(0, idx - 1)] ?? 'main' : s.activeTab;
-      return { tabs, activeTab };
+      if (idx < 0) return s;
+      const shown = isPage(id) ? pageOf(s.view, s.qNet) === id : s.activeTab === id;
+      if (!shown) return { tabs };
+      const next = show(s, tabs[Math.max(0, idx - 1)] ?? 'main');
+      // a page behind an open paper: the paper stays in front
+      return { ...next, tabs, activeTab: isPage(id) && s.activeTab !== 'main' ? s.activeTab : next.activeTab };
     }),
-  setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveTab: (tab) => set((s) => show(s, tab)),
   setSelected: (selectedPaperIds) => set({ selectedPaperIds }),
   setStatus: (status) => set({ status }),
 }));

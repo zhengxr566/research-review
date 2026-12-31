@@ -127,7 +127,8 @@ export async function promptDeleteNet(id: string, name: string) {
   if (!(await confirmDialog(t('删除卡片网络'), t('删除网络「{name}」？其中的卡片仍保留在卡片数据集里。', { name })))) return;
   await deleteNet(id);
   const st = useStore.getState();
-  if (st.qNet === id) st.setQNet(nets.find((x) => x.id !== id)!.id);
+  st.closeTab('net:' + id); // its neighbour comes to the front
+  if (useStore.getState().qNet === id) st.setQNet(nets.find((x) => x.id !== id)!.id);
 }
 
 export async function createQuestion(text: string, parentId: string | null = null, networkId?: string) {

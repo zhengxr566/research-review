@@ -286,12 +286,20 @@ export interface Sheet {
   order: number;
   createdAt: number;
 }
+/** how a cell looks: its colour, the colour of its text, and where the text stands */
+export interface CellStyle {
+  bg?: string;
+  fg?: string;
+  al?: 'center' | 'right';
+}
 export interface SheetRow {
   id: string; // `${sheetId}|${paperId}`
   sheetId: string;
   paperId: string;
   order: number;
   cells: Record<string, string>; // column id → text
+  style?: Record<string, CellStyle>; // column id → look
+  h?: number; // height set by hand, in px
   gone?: { authors: string; year: string; title: string }; // the paper was deleted from the library
 }
 

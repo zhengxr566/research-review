@@ -7,7 +7,7 @@ import { getGhConfig, useSync } from './lib/github';
 import SyncSettings from './components/SyncSettings';
 import StorageDialog, { fmtBytes } from './components/StorageDialog';
 import { authorShort } from './lib/citation';
-import { confirmDialog, useDialog, useMenu, useStore, type DialogReq, type MenuItem } from './store';
+import { confirmDialog, useDialog, useMenu, isPage, pageOf, useStore, type DialogReq, type MenuItem } from './store';
 import LibraryView from './components/LibraryView';
 import Reader from './components/Reader';
 import Sidebar from './components/Sidebar';
@@ -144,7 +144,22 @@ const applyUi = (v: number) => document.documentElement.style.setProperty('--ui'
 applyUi(Number(localStorage.getItem('rr.ui')) || 1);
 
 export default function App() {
-  const { view, tabs, activeTab, setActiveTab, closeTab, status, setStatus, wide } = useStore();
+  const { view, home, qNet, tabs, activeTab, setActiveTab, closeTab, status, setStatus, wide } = useStore();
+  const papersOpen = tabs.filter((x) => !isPage(x));
+  const page = pageOf(view, qNet), front = activeTab === 'main' ? page ?? 'main' : activeTab;
+  /** names of the pages that can have a tab */
+  const pages = useLiveQuery(async () => {
+    const [nets, sheets, topics] = await Promise.all([db.questionNets.toArray(), db.sheets.toArray(), db.topics.toArray()]);
+    return new Map([...nets.map((x) => ['net:' + x.id, x.name] as const), ...sheets.map((x) => ['sheet:' + x.id, x.name] as const), ...topics.map((x) => ['topic:' + x.id, x.name] as const)]);
+  }, []);
+  useEffect(() => {
+    if (!pages) return;
+    const nets = [...pages.keys()].filter((k) => k.startsWith('net:'));
+    if (page?.startsWith('net:') && !pages.has(page) && nets.length) useStore.getState().setQNet(nets[0].slice(4)); // the network remembered is gone: the board shows the first one
+    for (const x of tabs) if (isPage(x) && !pages.has(x) && (nets.length || !x.startsWith('net:'))) closeTab(x); // deleted, here or on another device
+  }, [pages, page, tabs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tabStrip = useRef<HTMLDivElement>(null);
+  useEffect(() => { tabStrip.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [front, tabs.length]);
   const showMenu = useMenu((s) => s.show);
   const { lang, setLang } = useLang();
   const [ui, setUi] = useState(() => Number(localStorage.getItem('rr.ui')) || 1);
@@ -166,7 +181,7 @@ export default function App() {
     setDrawer(false);
   }, [view]);
   const sideHidden = narrow ? !drawer : wide;
-  const tabPapers = useLiveQuery(() => db.papers.where('id').anyOf(tabs).toArray(), [tabs.join()]) ?? [];
+  const tabPapers = useLiveQuery(() => db.papers.where('id').anyOf(papersOpen).toArray(), [tabs.join()]) ?? [];
   const backupInput = useRef<HTMLInputElement>(null);
   const [libDir, setLibDir] = useState('');
   // research questions are now cards: convert once (also picks up questions synced from a device not yet updated)
@@ -233,7 +248,7 @@ export default function App() {
   useEffect(() => {
     if (!tabPapers) return;
     const ids = new Set(tabPapers.map((p) => p.id));
-    tabs.forEach((t) => {
+    papersOpen.forEach((t) => {
       db.papers.get(t).then((p) => {
         if (!p && !ids.has(t)) closeTab(t);
       });
@@ -241,7 +256,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabPapers]);
 
-  const mainLabel = view.kind === 'topic' ? t('主题库') : view.kind === 'recommend' ? t('推荐文献') : view.kind === 'sheet' ? t('整理表') : view.kind === 'questions' ? (view.dataset ? t('卡片数据集') : t('卡片网络')) : t('文献库');
+  const mainLabel = home.kind === 'recommend' ? t('推荐文献') : home.kind === 'questions' ? t('卡片数据集') : t('文献库');
+  const tabMenu = (e: React.MouseEvent, id: string) =>
+    showMenu(e, [
+      { label: t('关闭'), onClick: () => closeTab(id) },
+      { label: t('关闭其他标签'), disabled: tabs.length < 2, onClick: () => (setActiveTab(id), tabs.filter((x) => x !== id).forEach(closeTab)) },
+      { label: t('关闭全部标签'), onClick: () => (setActiveTab('main'), tabs.forEach(closeTab)) },
+    ]);
 
   return (
     <div className="app">
@@ -255,21 +276,23 @@ export default function App() {
           <Icon name="menu" size={18} />
         </button>
         <div className="brand"><img className="brand-mark" src={import.meta.env.BASE_URL + 'icon.svg?v=2'} alt="" />ResearchReview</div>
-        <div className="tabs">
-          <div className={'tab' + (activeTab === 'main' ? ' on' : '')} onClick={() => setActiveTab('main')}>
-            <Icon name={view.kind === 'topic' ? 'layers' : view.kind === 'recommend' ? 'sparkle' : view.kind === 'sheet' ? 'grid' : view.kind === 'questions' ? 'network' : 'library'} size={14} /> {mainLabel}
+        <div className="tabs" ref={tabStrip}>
+          <div className={'tab' + (front === 'main' ? ' on' : '')} onClick={() => setActiveTab('main')}>
+            <Icon name={home.kind === 'recommend' ? 'sparkle' : home.kind === 'questions' ? 'table' : 'library'} size={14} /> {mainLabel}
           </div>
           {tabs.map((id) => {
-            const p = tabPapers.find((x) => x.id === id);
+            const p = tabPapers.find((x) => x.id === id), own = isPage(id);
+            const name = own ? pages?.get(id) ?? '…' : p ? `${authorShort(p)} ${p.year ?? ''} — ${p.title}` : '…';
             return (
               <div
                 key={id}
-                className={'tab paper' + (activeTab === id ? ' on' : '')}
+                className={'tab paper' + (front === id ? ' on' : '')}
                 onClick={() => setActiveTab(id)}
                 onMouseDown={(e) => e.button === 1 && (e.preventDefault(), closeTab(id))}
-                title={p?.title}
+                onContextMenu={(e) => tabMenu(e, id)}
+                title={own ? name : p?.title}
               >
-                <Icon name="fileText" size={14} /><span className="tab-title">{p ? `${authorShort(p)} ${p.year ?? ''} — ${p.title}` : '…'}</span>
+                <Icon name={id.startsWith('net:') ? 'network' : id.startsWith('sheet:') ? 'grid' : id.startsWith('topic:') ? 'layers' : 'fileText'} size={14} /><span className="tab-title">{name}</span>
                 <b className="x" onClick={(e) => (e.stopPropagation(), closeTab(id))}><Icon name="x" size={12} /></b>
               </div>
             );
@@ -359,9 +382,12 @@ export default function App() {
             </div>
           )}
           {narrow && drawer && <div className="side-backdrop" onClick={() => setDrawer(false)} />}
-          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : view.kind === 'sheet' ? <SheetView key={view.id} id={view.id} /> : <TopicView topicId={view.topicId} />}</main>
+          <main className="content">{view.kind === 'library' ? <LibraryView /> : view.kind === 'recommend' ? <RecommendView scope={view.scope} /> : view.kind === 'questions' ? <CardView key={view.dataset ? 'ds' : 'net'} focus={view.focus} nonce={view.nonce} dataset={view.dataset} /> : view.kind === 'topic' ? <TopicView topicId={view.topicId} /> : null}
+            {/* open tables stay as they were left: place, filters, steps to undo */}
+            {tabs.filter((x) => x.startsWith('sheet:')).map((x) => <SheetView key={x} id={x.slice(6)} active={page === x} />)}
+          </main>
         </div>
-        {tabs.map((id) => (
+        {papersOpen.map((id) => (
           <Reader key={id} paperId={id} active={activeTab === id} />
         ))}
       </div>

@@ -19,7 +19,6 @@ export interface CardDraft {
 /** Cards this paper feeds (through its source card), and a form to feed more (reader and details panel) */
 export default function PaperCards({ paperId, draft, onJump }: { paperId: string; draft?: CardDraft | null; onJump?: (page: number) => void }) {
   const setView = useStore((s) => s.setView);
-  const setActiveTab = useStore((s) => s.setActiveTab);
   const qNet = useStore((s) => s.qNet);
   const paper = useLiveQuery(() => db.papers.get(paperId), [paperId]);
   const src = sourceIdFor(paperId);
@@ -71,7 +70,6 @@ export default function PaperCards({ paperId, draft, onJump }: { paperId: string
 
   const show = (cardId: string) => {
     setView({ kind: 'questions', focus: cardId, nonce: Date.now() });
-    setActiveTab('main');
   };
 
   return (

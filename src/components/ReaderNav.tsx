@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { create } from 'zustand';
 import { db, type Collection, type Paper } from '../db';
 import { authorShort } from '../lib/citation';
-import { useStore } from '../store';
+import { isPage, useStore } from '../store';
 import Icon from './Icon';
 import { t } from '../i18n';
 
@@ -23,7 +23,7 @@ export default function ReaderNav({ currentId }: { currentId: string }) {
   const papers = useLiveQuery(() => db.papers.orderBy('addedAt').reverse().toArray(), []) ?? [];
   const collections = useLiveQuery(() => db.collections.toArray(), []) ?? [];
   const openPaper = useStore((s) => s.openPaper);
-  const tabs = useStore((s) => s.tabs);
+  const all = useStore((s) => s.tabs), tabs = all.filter((x) => !isPage(x));
   const { open, toggle } = useExpanded();
   const [q, setQ] = useState('');
 

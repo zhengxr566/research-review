@@ -102,3 +102,29 @@ export function parseCells(s: string): string[][] {
   return out;
 }
 export const writeCells = (rows: string[][]) => rows.map((r) => r.map((v) => (/["\t\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v)).join('\t')).join('\n');
+
+/** the same table once more, right after this one */
+export async function copySheet(s: Sheet) {
+  const id = nanoid();
+  await db.transaction('rw', db.sheets, db.sheetRows, async () => {
+    const next = (await db.sheets.toArray()).filter((x) => x.order > s.order).sort((a, b) => a.order - b.order)[0];
+    await db.sheets.add({ ...s, id, name: t('{name} 的副本', { name: s.name }), order: next ? (s.order + next.order) / 2 : s.order + 1, createdAt: Date.now() });
+    const rows = await db.sheetRows.where('sheetId').equals(s.id).toArray();
+    await db.sheetRows.bulkAdd(rows.map((r) => ({ ...r, id: rowId(id, r.paperId), sheetId: id })));
+  });
+  return id;
+}
+export const swapSheets = (list: Sheet[], i: number, j: number) =>
+  db.transaction('rw', db.sheets, async () => {
+    await db.sheets.update(list[i].id, { order: list[j].order });
+    await db.sheets.update(list[j].id, { order: list[i].order });
+  });
+
+/** what filling writes: numbers in even steps go on (1, 2 → 3, 4), anything else repeats. at: place counted from the first source cell, may be negative */
+export function fillValue(src: string[], at: number): { v: string; from: number } {
+  const n = src.length, from = ((at % n) + n) % n;
+  const num = src.map((v) => (/^-?\d{1,12}(\.\d{1,6})?$/.test(v) ? +v : NaN));
+  const step = num[1] - num[0];
+  if (n > 1 && num.every((v, i) => !i || Math.abs(v - num[i - 1] - step) < 1e-9)) return { v: String(+(num[0] + step * at).toFixed(6)), from: -1 };
+  return { v: src[from], from };
+}
