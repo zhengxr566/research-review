@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- ResearchReview: an R whose leg is a gold link ending in a node, on deep ink -->
+  <defs><linearGradient id="k" gradientUnits="userSpaceOnUse" x1="150" y1="0" x2="362" y2="512"><stop stop-color="#263e50"/><stop offset="1" stop-color="#0d1822"/></linearGradient><linearGradient id="i" gradientUnits="userSpaceOnUse" x1="150" y1="0" x2="362" y2="512"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#e2ddd2"/></linearGradient><linearGradient id="o" gradientUnits="userSpaceOnUse" x1="150" y1="0" x2="362" y2="512"><stop stop-color="#f0d49b"/><stop offset="1" stop-color="#c49652"/></linearGradient></defs>
+  <rect width="512" height="512" rx="116" fill="url(#k)"/>
+  <path d="M172 392V128H270a76 76 0 0 1 0 152H172" fill="none" stroke="url(#i)" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M262 280L344 372" fill="none" stroke="url(#o)" stroke-width="34" stroke-linecap="round"/>
+  <circle cx="346" cy="374" r="38" fill="url(#o)"/>
+</svg>
