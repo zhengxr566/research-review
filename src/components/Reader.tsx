@@ -848,9 +848,27 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     showToc(i), showToc(j);
   };
   const indentToc = (i: number, d: -1 | 1) => {
-    const max = i ? tocRef.current[i - 1].level + 1 : 0;
-    changeToc(i, { level: Math.max(0, Math.min(max, tocRef.current[i].level + d)) });
+    const old = tocRef.current;
+    const max = i ? old[i - 1].level + 1 : 0;
+    const by = Math.max(0, Math.min(max, old[i].level + d)) - old[i].level;
+    if (!by) {
+      setStatus(d > 0 ? (i ? t('已经在上一项的下一级，不能再降') : t('第一项不能降级')) : t('已经是最上级'));
+      setTimeout(() => setStatus(''), 2000);
+      return;
+    }
+    // what is under the entry goes with it
+    let end = i + 1;
+    while (end < old.length && old[end].level > old[i].level) end++;
+    const list = old.map((e, j) => (j >= i && j < end ? { ...e, level: e.level + by } : e));
+    saveToc(list);
+    fold((s) => {
+      const was = old.slice(i, end).map((e) => s.delete(foldKey(e)));
+      was.forEach((f, j) => f && s.add(foldKey(list[i + j])));
+    });
+    showToc(i);
   };
+  const tocBox = useRef<HTMLDivElement>(null);
+  const focusToc = (i: number) => requestAnimationFrame(() => tocBox.current?.querySelector<HTMLElement>(`[data-toc="${i}"]`)?.focus({ preventScroll: true }));
   const finishTocEdit = (keep: boolean) => {
     if (!tocEdit) return;
     const { i, text } = tocEdit;
@@ -883,7 +901,7 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
     const byNumber = toc.length > 1 && toc.every((e) => !e.level) ? levelAll(toc) : null;
     const open = parents.some((i) => !isFolded(i));
     return (
-    <div className="outline">
+    <div className="outline" ref={tocBox}>
       {parents.length > 0 && (
         <button className="toc-all" onClick={() => fold((s) => parents.forEach((i) => (open ? s.add(foldKey(toc[i])) : s.delete(foldKey(toc[i])))))}>
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /> {open ? t('全部折叠') : t('全部展开')}
@@ -894,7 +912,14 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
           key={i}
           className={'outline-item' + (i === here ? ' here' : '')}
           style={{ paddingLeft: 8 + e.level * 14 }}
-          title={t('点击跳转，双击改名，右键编辑')}
+          title={t('点击跳转，双击改名，右键编辑；点选后按 Tab / Shift+Tab 降级、升级')}
+          data-toc={i}
+          tabIndex={-1}
+          onKeyDown={(ev) => {
+            if (ev.target !== ev.currentTarget || ev.key !== 'Tab' || ev.ctrlKey || ev.altKey) return;
+            ev.preventDefault();
+            indentToc(i, ev.shiftKey ? -1 : 1);
+          }}
           onClick={() => e.page && scrollToPage(e.page)}
           onDoubleClick={() => setTocEdit({ i, text: e.title })}
           onContextMenu={(ev) => tocMenu(ev, i)}
@@ -920,8 +945,9 @@ export default function Reader({ paperId, active }: { paperId: string; active: b
               onChange={(ev) => setTocEdit({ i, text: ev.target.value })}
               onBlur={() => finishTocEdit(true)}
               onKeyDown={(ev) => {
-                if (ev.key === 'Enter') finishTocEdit(true);
-                else if (ev.key === 'Escape') finishTocEdit(false);
+                if (ev.nativeEvent.isComposing) return; // Enter and Tab belong to the Japanese or Chinese input
+                if (ev.key === 'Enter') finishTocEdit(true), focusToc(i);
+                else if (ev.key === 'Escape') finishTocEdit(false), focusToc(i);
                 else if (ev.key === 'Tab') (ev.preventDefault(), indentToc(i, ev.shiftKey ? -1 : 1));
               }}
             />
